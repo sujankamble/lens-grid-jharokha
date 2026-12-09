@@ -388,11 +388,11 @@ const waterLowY = 0.3 - 9.5 * SW.step;
   const well = new THREE.Mesh(geo, wellMat); well.visible = false;   // terraces replaced by the 3D well (chapter 3 block)
   well.castShadow = well.receiveShadow = true; G.add(well); rayTargets.push(well);
   // pavement around the pit
-  const pv = (w, d, x, z) => { const m = sh(new THREE.Mesh(new THREE.BoxGeometry(w, 0.6, d), pavMat)); m.position.set(x, 0, z); G.add(m); rayTargets.push(m); };
+  const pv = (w, d, x, z) => { const m = sh(new THREE.Mesh(new THREE.BoxGeometry(w, 0.6, d), pavMat)); m.position.set(x, 0.012, z); G.add(m); rayTargets.push(m); };   // a hair above the walkways: no z-fighting
   pv(40, 3.5, 0, SW.z + SW.half + 1.75);   // approach floor in front of the entrance
   const spill = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 3.6), new THREE.MeshStandardMaterial({ color: '#5fa69a', roughness: 0.12, metalness: 0.25, envMapIntensity: 0.8 }));
-  spill.rotation.x = -Math.PI / 2; spill.position.set(0, 0.305, SW.z + SW.half + 1.8); G.add(spill);
-  const spill2 = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 2.0), spill.material); spill2.rotation.x = -Math.PI / 2; spill2.position.set(0, 0.31, -41.4); G.add(spill2);
+  spill.rotation.x = -Math.PI / 2; spill.position.set(0, 0.325, SW.z + SW.half + 1.8); G.add(spill);
+  const spill2 = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 2.0), spill.material); spill2.rotation.x = -Math.PI / 2; spill2.position.set(0, 0.315, -41.4); G.add(spill2);
   const fall = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 8.6), new THREE.MeshStandardMaterial({ color: '#8fc9bf', roughness: 0.1, metalness: 0.2, transparent: true, opacity: 0.55, envMapIntensity: 0.9 }));
   fall.position.set(0, -3.95, -42.36); G.add(fall);
 }
@@ -814,7 +814,7 @@ function frame() {
   sm.lerp(mouse, k(0.05)); sm2.lerp(mouse, k(0.018));
   prog += ((entered ? progT : -0.06) - prog) * k(0.04);
   const p = THREE.MathUtils.clamp(prog, 0, 1);
-  placeCamera(t); updateCursor(k); updateSun(k, p);
+  placeCamera(t); updateCursor(k); updateSun(k, p); if (groups.facade.visible) updateBirds(t);
   { const w = THREE.MathUtils.smoothstep(p, 0.38, 0.49) * (1 - THREE.MathUtils.smoothstep(p, 0.64, 0.74));
     const f = THREE.MathUtils.lerp(camera.userData.baseFov || 45, REVEAL_FOV, w); if (Math.abs(camera.fov - f) > 0.01) { camera.fov = f; camera.updateProjectionMatrix(); } }
   const ci = chapterAt(p); if (entered) setChapter(ci);
@@ -977,12 +977,16 @@ async function setupProjection(slot, name, at, fovAdd = 8, CW = 1344, CH = 752) 
     ms.forEach(m => { if (m.isMeshStandardMaterial) patchStandard(m); else if (m.uniforms === skyU) patchSky(m); }); });
 }
 
-/* 3 · Baori: one continuous 3D well (after the reference painting), proportioned so the reveal camera reproduces
-   its composition: a deep shaft of stacked cusped-arch galleries, a walkway level with the arcade floor, a
-   transverse scalloped arch framing the top, stone rings rising to a recessed circular skylight, and the
-   pool with paired stairs and a landing at the bottom. The approach, reveal and descent all see this geometry. */
+/* 3 · Baori: one continuous 3D water court (after the reference painting), proportioned so the reveal camera
+   reproduces its composition. Stacked three-bay / six-bay arcades with stepped arch orders, aligned piers,
+   moulded plinths and capitals, bracketed cornices and carved spandrels; a square roof bay that recedes through
+   a faceted octagon to a moulded circular oculus; a layered multifoil arch in the foreground; a recessed pool
+   with coping, flanking stairs, a raised rear gallery with paired stairs. Shared by the approach, reveal and descent. */
 let curtain, hoverArr, winGlow;
-const WELL = { hx: 7.5, zn: -40.5, zb: -62.9, wl: 0.3, top: 17.4, cope: -7.85, land: -7.05, sky: { z: -57.55, r: 3.85 } };   // solved so the skylight lands where the painting has it
+const WELL = { hx: 7.5, zn: -40.5, zb: -62.9, wl: 0.3, top: 17.4, land: -7.55, rear: -6.35, sky: { z: -57.55, r: 3.85 } };
+const baoriBirds = [];
+function updateBirds(t) { baoriBirds.forEach((b, i) => { const a = t * (0.18 + i * 0.03) + i * 1.7, r = 2.2 + (i % 3) * 1.1;
+  b.position.set(Math.cos(a) * r, 40 + (i % 4) * 2.5 + Math.sin(t * 0.7 + i) * 0.6, WELL.sky.z + Math.sin(a) * r); b.rotation.y = -a; b.scale.y = 0.4 + 0.6 * Math.abs(Math.sin(t * 6 + i)); }); }
 {
   const G = new THREE.Group(); groups.facade = G; scene.add(G);
   hoverArr = new Float32Array(0);   // no hoverable windows here: inert stand-ins for the shared hover code
@@ -990,18 +994,37 @@ const WELL = { hx: 7.5, zn: -40.5, zb: -62.9, wl: 0.3, top: 17.4, cope: -7.85, l
   curtain = new THREE.InstancedMesh(g0, new THREE.ShaderMaterial({ uniforms: { uTime: { value: 0 } } }), 0);
   winGlow = new THREE.InstancedMesh(g0, new THREE.MeshBasicMaterial(), 0);
 
-  const { hx: HX, zn: ZN, zb: ZB, wl: WL, top: TOP, cope: COPE, land: LAND } = WELL, ZC = (ZN + ZB) / 2, DEP = ZN - ZB;
-  const frameMat = stone('#cf7c64', 0.45), colMat = stone('#eaa58b', 0.6), bandMat = stone('#e5997f', 0.45), shellMat = stone('#d9896f', 0.3);
+  const { hx: HX, zn: ZN, zb: ZB, wl: WL, top: TOP, land: LAND, rear: REAR } = WELL, ZC = (ZN + ZB) / 2, DEP = ZN - ZB, SZ = WELL.sky.z;
+  const ROSE = '#cf7c64';
+  const colMat = stone('#eaa58b', 0.6), bandMat = stone('#e5997f', 0.45), shellMat = stone('#d9896f', 0.3), copeMat = stone('#f0c2a8', 0.5);
   const recessMat = new THREE.MeshStandardMaterial({ color: '#5e2a23', roughness: 1, envMapIntensity: 0.12 });
-  const friezeTex = cTex(512, 64, (x, W, H) => { x.fillStyle = '#d98a70'; x.fillRect(0, 0, W, H); x.fillStyle = BAO.lime; x.fillRect(0, 4, W, 4); x.fillRect(0, H - 8, W, 4);
-    for (let k = 0; k < 8; k++) { const cx = 32 + k * 64; for (let j = 0; j < 6; j++) { const a = j / 6 * Math.PI * 2; x.beginPath(); x.ellipse(cx + Math.cos(a) * 9, H / 2 + Math.sin(a) * 9, 5, 5, 0, 0, 7); x.fill(); } } });
-  const friezeMat = new THREE.MeshStandardMaterial({ map: friezeTex, roughness: 0.85, envMapIntensity: 0.3 });
+  const galWallMat = new THREE.MeshStandardMaterial({ color: '#8a4436', roughness: 0.95, envMapIntensity: 0.15 });
+  const soffitMat = new THREE.MeshStandardMaterial({ color: '#a8574a', roughness: 0.95, envMapIntensity: 0.2 });
   const potG = new THREE.SphereGeometry(0.24, 12, 8); potG.scale(1, 1.1, 1);
   const potMat = new THREE.MeshStandardMaterial({ color: '#b5583c', roughness: 0.7, envMapIntensity: 0.4 });
   const add = (m, cast = false) => { m.castShadow = cast; m.receiveShadow = true; G.add(m); return m; };
   const box = (w, h, d, x, y, z, mat, cast = false) => { const m = add(new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat), cast); m.position.set(x, y, z); return m; };
-  const tmp = new THREE.Vector3(), dm = new THREE.Object3D();
-  // walls: centre of the inner face, axis along the wall, inward normal, rotation that turns local +z to the normal
+  const tmp = new THREE.Vector3(), dm = new THREE.Object3D(), col = new THREE.Color();
+  const tint = (im, k, seed) => { col.set('#ffffff').offsetHSL((Math.sin(seed * 12.9898) * 0.5) * 0.02, 0, (Math.sin(seed * 78.233) * 0.5) * 0.08 - 0.04); im.setColorAt(k, col); };   // k = this mesh's instance, seed = variation   // hand-cut variation per block
+  // carved front for an arch panel: narrow border, vine scrolls and a rosette in each spandrel, fine joints (also used as relief)
+  const carveTex = (bw, h, open) => cTex(256, Math.round(256 * h / bw), (x, W, H) => {
+    x.fillStyle = '#ffffff'; x.fillRect(0, 0, W, H);
+    x.strokeStyle = 'rgba(120,50,40,0.28)'; x.lineWidth = 1.5; for (let y = H; y > 0; y -= 26) { x.beginPath(); x.moveTo(0, y); x.lineTo(W, y); x.stroke(); }
+    x.strokeStyle = 'rgba(255,240,225,0.95)'; x.lineWidth = 3; x.strokeRect(5, 5, W - 10, H - 10);
+    x.strokeStyle = 'rgba(110,45,35,0.55)'; x.lineWidth = 2; x.strokeRect(11, 11, W - 22, H - 22);
+    const sp = W * (1 - open) / 2, top = H * 0.22;
+    for (const sd of [-1, 1]) { const cx = W / 2 + sd * (W / 2 - Math.max(sp, 30) * 0.8), cy = top * 0.75;
+      x.strokeStyle = 'rgba(255,238,220,0.9)'; x.lineWidth = 2.5; x.beginPath();
+      for (let k = 0; k < 3; k++) { const r = 10 + k * 7; x.arc(cx, cy + 6, r, Math.PI * (1 + 0.15 * k), Math.PI * (1.9 + 0.1 * k)); } x.stroke();
+      for (let j = 0; j < 6; j++) { const a = j / 6 * Math.PI * 2; x.beginPath(); x.ellipse(cx + Math.cos(a) * 7, cy + Math.sin(a) * 7, 4, 2.4, a, 0, 7); x.fillStyle = 'rgba(255,236,215,0.95)'; x.fill(); } }
+  }, false);
+  const nicheTex = cTex(256, 256, (x, W) => { x.fillStyle = '#5e2a23'; x.fillRect(0, 0, W, W); cuspArch(x, W / 2, W - 30, 120, 170); x.fillStyle = '#4a2019'; x.fill(); cuspArch(x, W / 2, W - 30, 132, 182); x.strokeStyle = 'rgba(200,120,95,0.5)'; x.lineWidth = 3; x.stroke(); });
+  const geoBand = cTex(512, 64, (x, W, H) => { x.fillStyle = '#d98a70'; x.fillRect(0, 0, W, H); x.fillStyle = BAO.lime; x.fillRect(0, 3, W, 3); x.fillRect(0, H - 6, W, 3);
+    for (let k = 0; k < 16; k++) { const cx = 16 + k * 32; x.beginPath(); x.moveTo(cx, 12); x.lineTo(cx + 12, H / 2); x.lineTo(cx, H - 12); x.lineTo(cx - 12, H / 2); x.closePath(); x.strokeStyle = BAO.lime; x.lineWidth = 2.5; x.stroke();
+      x.beginPath(); x.arc(cx + 16, H / 2, 3, 0, 7); x.fillStyle = BAO.lime; x.fill(); } });
+  const geoMat = new THREE.MeshStandardMaterial({ map: geoBand, roughness: 0.85, envMapIntensity: 0.3 });
+  const jaliTex2 = cTex(128, 128, (x, W) => { x.strokeStyle = '#f1cdb0'; x.lineWidth = 6; for (let k = -W; k < 2 * W; k += 22) { x.beginPath(); x.moveTo(k, 0); x.lineTo(k + W, W); x.stroke(); x.beginPath(); x.moveTo(k, 0); x.lineTo(k - W, W); x.stroke(); } x.strokeRect(3, 3, W - 6, W - 6); });
+  const jaliMat2 = new THREE.MeshStandardMaterial({ map: jaliTex2, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.8 });
   const W = {
     back: { c: new THREE.Vector3(0, 0, ZB), along: new THREE.Vector3(1, 0, 0), n: new THREE.Vector3(0, 0, 1), ry: 0, len: 2 * HX },
     left: { c: new THREE.Vector3(-HX, 0, ZC), along: new THREE.Vector3(0, 0, 1), n: new THREE.Vector3(1, 0, 0), ry: Math.PI / 2, len: DEP },
@@ -1009,100 +1032,149 @@ const WELL = { hx: 7.5, zn: -40.5, zb: -62.9, wl: 0.3, top: 17.4, cope: -7.85, l
     front: { c: new THREE.Vector3(0, 0, ZN), along: new THREE.Vector3(1, 0, 0), n: new THREE.Vector3(0, 0, -1), ry: Math.PI, len: 2 * HX },
   };
   const at = (w, s, off) => tmp.copy(w.c).addScaledVector(w.along, s).addScaledVector(w.n, off);
-  // one tier of galleries on a wall: cusped-arch frames with engaged columns, a shadowed recess and a floor behind
-  function tier(w, y0, y1, bays, openFrac, lobes, skipCentre = false) {
+  const place = (m, w, s, y, off) => { at(w, s, off); m.position.set(tmp.x, y, tmp.z); m.rotation.y = w.ry; return m; };
+  let tint0 = 0;
+  // one tier of galleries: three stepped arch orders per bay, piers with plinths and capitals, walkable depth behind
+  function tier(w, y0, y1, bays, openFrac, lobes, o = {}) {
     const bw = w.len / bays, h = y1 - y0, list = [];
-    for (let i = 0; i < bays; i++) if (!(skipCentre && i === (bays - 1) / 2)) list.push(-w.len / 2 + bw * (i + 0.5));
-    const fr = add(new THREE.InstancedMesh(archFrame(bw, h, 0.45, bw * openFrac, lobes, 0.08), frameMat, list.length), true);
-    const colG = mergeGeometries([new THREE.CylinderGeometry(0.08, 0.1, h * 0.55, 10).translate(0, h * 0.275, 0), new THREE.BoxGeometry(0.26, 0.12, 0.26).translate(0, h * 0.55, 0), new THREE.BoxGeometry(0.24, 0.1, 0.24).translate(0, 0.05, 0)].map(g => g.toNonIndexed()));
-    const cl = add(new THREE.InstancedMesh(colG, colMat, list.length * 2), true);
-    list.forEach((s, k) => {
-      at(w, s, 0.22); dm.position.set(tmp.x, y0, tmp.z); dm.rotation.set(0, w.ry, 0); dm.scale.set(1, 1, 1); dm.updateMatrix(); fr.setMatrixAt(k, dm.matrix);
-      [-1, 1].forEach((sd, j) => { at(w, s + sd * (bw * openFrac / 2 + 0.1), 0.55); dm.position.set(tmp.x, y0, tmp.z); dm.updateMatrix(); cl.setMatrixAt(k * 2 + j, dm.matrix); });
+    for (let i = 0; i < bays; i++) if (!(o.skipCentre && i === (bays - 1) / 2)) list.push(-w.len / 2 + bw * (i + 0.5));
+    const O = bw * openFrac, tex = carveTex(bw, h, openFrac); tex.repeat.set(1 / bw, 1 / h); tex.offset.set(0.5, 0);
+    const fMat = new THREE.MeshStandardMaterial({ color: ROSE, map: tex, roughness: 0.82, envMapIntensity: 0.35 });
+    [[0.45, 1.0, 0.22], [0.32, 0.86, -0.17], [0.32, 0.73, -0.5]].forEach(([dep, sc, off], li) => {     // receding orders = thick, stepped soffits
+      const fr = add(new THREE.InstancedMesh(archFrame(bw, h, dep, O * sc, lobes, 0.08), li ? stone(ROSE, 0.45) : fMat, list.length), true);
+      list.forEach((s, k) => { at(w, s, off); dm.position.set(tmp.x, y0, tmp.z); dm.rotation.set(0, w.ry, 0); dm.scale.set(1, 1, 1); dm.updateMatrix(); fr.setMatrixAt(k, dm.matrix); tint(fr, k, tint0++); });
     });
-    // recess + gallery floor (split around a skipped centre bay)
-    const spans = skipCentre ? [[-w.len / 2, -bw / 2], [bw / 2, w.len / 2]] : [[-w.len / 2, w.len / 2]];
+    const colG = mergeGeometries([new THREE.CylinderGeometry(0.08, 0.1, h * 0.55, 10).translate(0, h * 0.275 + 0.3, 0), new THREE.BoxGeometry(0.4, 0.3, 0.4).translate(0, 0.15, 0),
+      new THREE.BoxGeometry(0.34, 0.1, 0.34).translate(0, 0.35, 0), new THREE.CylinderGeometry(0.2, 0.1, 0.18, 10).translate(0, h * 0.55 + 0.39, 0), new THREE.BoxGeometry(0.4, 0.1, 0.4).translate(0, h * 0.55 + 0.53, 0)].map(g => g.toNonIndexed()));
+    const cl = add(new THREE.InstancedMesh(colG, colMat, list.length * 2), true);
+    list.forEach((s, k) => [-1, 1].forEach((sd, j) => { at(w, s + sd * (O / 2 + 0.12), 0.58); dm.position.set(tmp.x, y0, tmp.z); dm.rotation.set(0, w.ry, 0); dm.updateMatrix(); cl.setMatrixAt(k * 2 + j, dm.matrix); }));
+    // gallery behind: niche-lined back wall, tiled floor, soffit, partition walls at every pier (reveal as the camera moves)
+    const spans = o.skipCentre ? [[-w.len / 2, -bw / 2], [bw / 2, w.len / 2]] : [[-w.len / 2, w.len / 2]];
     spans.forEach(([a, b]) => { const L = b - a, s = (a + b) / 2;
-      const rp = add(new THREE.Mesh(new THREE.PlaneGeometry(L, h), recessMat)); at(w, s, -1.7); rp.position.set(tmp.x, y0 + h / 2, tmp.z); rp.rotation.y = w.ry;
-      const fl = add(new THREE.Mesh(new THREE.BoxGeometry(L, 0.3, 1.9), pavMat)); at(w, s, -0.8); fl.position.set(tmp.x, y0 - 0.15, tmp.z); fl.rotation.y = w.ry; });
+      const nt = nicheTex.clone(); nt.repeat.set(L / bw, 1); nt.needsUpdate = true;
+      add(place(new THREE.Mesh(new THREE.PlaneGeometry(L, h), new THREE.MeshStandardMaterial({ map: nt, roughness: 1, envMapIntensity: 0.12 })), w, s, y0 + h / 2, -1.75));
+      add(place(new THREE.Mesh(new THREE.BoxGeometry(L, 0.3, 2.0), pavMat), w, s, y0 - 0.15, -0.75));
+      add(place(new THREE.Mesh(new THREE.BoxGeometry(L, 0.25, 1.9), soffitMat), w, s, y1 - 0.12, -0.8)); });
+    const pw = add(new THREE.InstancedMesh(new THREE.BoxGeometry(0.25, h, 1.75), galWallMat, bays + 1));
+    for (let i = 0; i <= bays; i++) { at(w, -w.len / 2 + i * bw, -0.85); dm.position.set(tmp.x, y0 + h / 2, tmp.z); dm.rotation.set(0, w.ry, 0); dm.updateMatrix(); pw.setMatrixAt(i, dm.matrix); }
+    if (o.jali) list.forEach(s => { const jp = add(place(new THREE.Mesh(new THREE.PlaneGeometry(O * 0.98, 1.0), jaliMat2), w, s, y0 + 0.55, 0.05)); jaliTex2.repeat.set(O / 1.0, 1); });
     return bw;
   }
-  // a deep centre bay on the back wall: nested arches receding into a corridor, as in the painting
-  function nest(y0, h, bw) {
-    const f = add(new THREE.Mesh(archFrame(bw, h, 0.5, bw * 0.72, 9, 0.08), frameMat), true); f.position.set(0, y0, ZB + 0.25);
-    [[2.0, 0.84], [4.0, 0.7]].forEach(([dz, sc]) => { const g = add(new THREE.Mesh(archFrame(bw * 0.72 + 0.6, h * sc, 0.4, bw * 0.72 * sc, 7, 0.08), frameMat)); g.position.set(0, y0, ZB - dz); });
-    box(bw * 0.72, 0.3, 6.4, 0, y0 - 0.15, ZB - 3.1, pavMat);
-    for (const sd of [-1, 1]) box(0.3, h, 6.4, sd * (bw * 0.36 + 0.15), y0 + h / 2, ZB - 3.1, recessMat);
-    box(bw * 0.72 + 0.6, 0.3, 6.4, 0, y0 + h, ZB - 3.1, recessMat);
-    const bp = add(new THREE.Mesh(new THREE.PlaneGeometry(bw * 0.72, h), recessMat)); bp.position.set(0, y0 + h / 2, ZB - 6.2);
+  // a projecting cornice: carved band, geometric frieze, thin drip lip, brackets under every pier
+  function cornice(w, y, bays, depth = 0.8) {
+    add(place(new THREE.Mesh(new THREE.BoxGeometry(w.len, 0.45, depth), bandMat), w, 0, y - 0.22, depth / 2 - 0.1), true);
+    add(place(new THREE.Mesh(new THREE.BoxGeometry(w.len, 0.12, depth + 0.35), copeMat), w, 0, y + 0.06, (depth + 0.35) / 2 - 0.1), true);
+    add(place(new THREE.Mesh(new THREE.PlaneGeometry(w.len, 0.3), geoMat), w, 0, y - 0.22, depth - 0.09));
+    const br = add(new THREE.InstancedMesh(mergeGeometries([new THREE.BoxGeometry(0.22, 0.22, 0.5).translate(0, 0, 0.25), new THREE.BoxGeometry(0.22, 0.14, 0.32).translate(0, -0.18, 0.16)].map(g => g.toNonIndexed())), bandMat, bays + 1), true);
+    for (let i = 0; i <= bays; i++) { at(w, -w.len / 2 + i * w.len / bays, 0.0); dm.position.set(tmp.x, y - 0.56, tmp.z); dm.rotation.set(0, w.ry, 0); dm.updateMatrix(); br.setMatrixAt(i, dm.matrix); }
   }
-  // tiers: below the walkway (down to the pool), above it, and a small top gallery under the rings
-  const lowB = { back: LAND, left: COPE, right: COPE, front: COPE };
+  // the deep centre bay on the back wall: three receding orders, a corridor, and a niche at its end
+  function nest(y0, h, bw) {
+    const f = add(new THREE.Mesh(archFrame(bw, h, 0.5, bw * 0.72, 9, 0.08), stone(ROSE, 0.45)), true); f.position.set(0, y0, ZB + 0.25);
+    [[1.6, 0.86], [3.2, 0.74], [4.8, 0.62]].forEach(([dz, sc]) => { const g = add(new THREE.Mesh(archFrame(bw * 0.72 + 0.6, h * sc, 0.45, bw * 0.72 * sc, 7, 0.08), stone(ROSE, 0.45)), true); g.position.set(0, y0, ZB - dz); });
+    box(bw * 0.72, 0.3, 6.6, 0, y0 - 0.15, ZB - 3.2, pavMat);
+    for (const sd of [-1, 1]) box(0.3, h, 6.6, sd * (bw * 0.36 + 0.15), y0 + h / 2, ZB - 3.2, galWallMat);
+    box(bw * 0.72 + 0.6, 0.3, 6.6, 0, y0 + h, ZB - 3.2, soffitMat);
+    const np = add(new THREE.Mesh(new THREE.PlaneGeometry(bw * 0.72, h), new THREE.MeshStandardMaterial({ map: nicheTex, roughness: 1 }))); np.position.set(0, y0 + h / 2, ZB - 6.4);
+    const pot = add(new THREE.Mesh(potG, potMat), true); pot.position.set(0, y0 + 0.26, ZB - 6.0);
+  }
+  // tiers with piers aligned floor to floor (six bays on the sides, three on the back)
+  const lowB = { back: REAR, left: LAND, right: LAND, front: LAND };
   for (const k of ['back', 'left', 'right', 'front']) {
     const w = W[k], bays = k === 'back' || k === 'front' ? 3 : 6;
-    const bw = tier(w, lowB[k], WL - 0.3, bays, 0.62, 9, k === 'back');
-    if (k === 'back') nest(LAND, WL - 0.3 - LAND, bw);
-    if (k === 'front') continue;                                             // above the walkway the front is the entrance wall
-    const bw2 = tier(w, WL, 11.1, bays, 0.6, 9, k === 'back');
+    const bw = tier(w, lowB[k], WL - 0.3, bays, 0.62, 9, { skipCentre: k === 'back' });
+    if (k === 'back') nest(REAR, WL - 0.3 - REAR, bw);
+    if (k === 'front') continue;
+    const bw2 = tier(w, WL, 11.1, bays, 0.6, 9, { skipCentre: k === 'back' });
     if (k === 'back') nest(WL, 11.1 - WL, bw2);
-    tier(w, 11.4, TOP, k === 'back' ? 5 : 8, 0.58, 7);
-    // walkway ledge around the well at arcade-floor level, cornice bands with a floral frieze, pots on the ledge
-    const ledge = add(new THREE.Mesh(new THREE.BoxGeometry(w.len, 0.3, 1.4), pavMat), true); at(w, 0, 0.7); ledge.position.set(tmp.x, WL - 0.15, tmp.z); ledge.rotation.y = w.ry;
-    for (const yb of [11.25, TOP]) { const b = add(new THREE.Mesh(new THREE.BoxGeometry(w.len, 0.5, 0.8), bandMat), true); at(w, 0, 0.3); b.position.set(tmp.x, yb - 0.25, tmp.z); b.rotation.y = w.ry;
-      const fz = add(new THREE.Mesh(new THREE.PlaneGeometry(w.len, 0.28), friezeMat)); at(w, 0, 0.71); fz.position.set(tmp.x, yb - 0.25, tmp.z); fz.rotation.y = w.ry; }
+    tier(w, 11.5, TOP - 0.1, bays, 0.62, 7, { jali: true });
+    // walkway at arcade-floor level with a coping edge and pots, then cornices at each floor
+    add(place(new THREE.Mesh(new THREE.BoxGeometry(w.len, 0.3, 1.5), pavMat), w, 0, WL - 0.15, 0.75), true);
+    add(place(new THREE.Mesh(new THREE.BoxGeometry(w.len, 0.16, 0.2), copeMat), w, 0, WL + 0.08, 1.42), true);
+    cornice(w, 11.4, bays); cornice(w, TOP, bays, 0.7);
     const n = Math.floor(w.len / 1.3);
-    for (let i = 0; i < n; i++) { const s = -w.len / 2 + 0.65 + i * 1.3; if (k === 'back' && Math.abs(s) < 1.6) continue; const p = add(new THREE.Mesh(potG, potMat), true); at(w, s, 1.15); p.position.set(tmp.x, WL + 0.26, tmp.z); }
-    // solid stone above the top gallery, so the rings above meet masonry, never open air
-    const cap = add(new THREE.Mesh(new THREE.BoxGeometry(w.len + 3, 4.8, 2.4), shellMat)); at(w, 0, -1.2); cap.position.set(tmp.x, TOP + 2.4, tmp.z); cap.rotation.y = w.ry;   // no higher than the drum rim: the skylight sees only sky
+    for (let i = 0; i < n; i++) { const s = -w.len / 2 + 0.65 + i * 1.3; if (k === 'back' && Math.abs(s) < 1.6) continue; const p = add(new THREE.Mesh(potG, potMat), true); place(p, w, s, WL + 0.26, 1.15); }
+    const cap = add(new THREE.Mesh(new THREE.BoxGeometry(w.len + 3, 4.8, 2.4), shellMat)); place(cap, w, 0, TOP + 2.4, -1.2);   // masonry up to the oculus rim
   }
-  // front balcony where the arcade arrives (the walkway's fourth side), and the entrance wall carried down to the pool
+  // front balcony where the arcade arrives, the entrance wall carried down to the pool
   box(2 * HX, 0.3, 1.7, 0, WL - 0.15, ZN - 0.85, pavMat, true);
+  box(2 * HX, 0.16, 0.2, 0, WL + 0.08, ZN - 1.62, copeMat, true);
   const ew = new THREE.Shape(); ew.moveTo(-HX - 1.5, -10); ew.lineTo(HX + 1.5, -10); ew.lineTo(HX + 1.5, 27 - WL); ew.lineTo(-HX - 1.5, 27 - WL); ew.closePath();
   ew.holes.push(cuspedArch(new THREE.Path(), 9, 14.59, 11, 0.05));
   const ent = add(new THREE.Mesh(new THREE.ExtrudeGeometry(ew, { depth: 1.2, bevelEnabled: false, curveSegments: 10 }), shellMat)); ent.position.set(0, WL, ZN + 1.2); ent.rotation.y = Math.PI; rayTargets.push(ent);
-  const entFrame = add(new THREE.Mesh(archFrame(10.6, 15.2, 0.5, 9, 11, 0.05), frameMat), true); entFrame.position.set(0, WL, ZN - 0.25); entFrame.rotation.y = Math.PI;
-  // outer shells behind the recesses (closing the well) and corner piers
+  [[10.6, 15.2, 0.5, 9, 0.25], [10.0, 14.8, 0.4, 8.2, 0.7]].forEach(([fw, fh, d, op, off]) => { const ef = add(new THREE.Mesh(archFrame(fw, fh, d, op, 11, 0.05), stone(ROSE, 0.45)), true); ef.position.set(0, WL, ZN - off); ef.rotation.y = Math.PI; });
   box(2 * HX + 4, 32.2, 1, 0, 6.1, ZB - 2.4, shellMat); for (const sd of [-1, 1]) box(1, 32.2, DEP + 4, sd * (HX + 2.3), 6.1, ZC, shellMat);
-  for (const [px, pz] of [[-HX, ZB], [HX, ZB], [-HX, ZN], [HX, ZN]]) box(1.2, TOP - COPE, 1.2, px, (TOP + COPE) / 2, pz, shellMat, true);
-  // transverse scalloped arch spanning the well near the walkway: its crown frames the top of the reveal view
-  const ta = new THREE.Shape(); ta.moveTo(-HX - 1.6, -9.6); ta.lineTo(HX + 1.6, -9.6); ta.lineTo(HX + 1.6, 26); ta.lineTo(-HX - 1.6, 26); ta.closePath();
-  ta.holes.push(cuspedArch(new THREE.Path(), 2 * HX - 0.4, 22.6, 15, -9.4));   // crown just above the reveal frame; its scallops frame the upper corners
-  const tArch = add(new THREE.Mesh(new THREE.ExtrudeGeometry(ta, { depth: 1.8, bevelEnabled: false, curveSegments: 10 }), frameMat), true); tArch.position.set(0, 0, -46.2);
-  // ceiling over the well with stepped stone rings rising to the recessed skylight
+  for (const [px, pz] of [[-HX, ZB], [HX, ZB], [-HX, ZN], [HX, ZN]]) box(1.2, TOP - LAND, 1.2, px, (TOP + LAND) / 2, pz, shellMat, true);
+  // foreground multifoil arch in three layered orders, carved spandrels; its crown sits just above the hero frame
+  const spTex = cTex(512, 1000, (x, Wd, Hd) => { x.fillStyle = '#ffffff'; x.fillRect(0, 0, Wd, Hd);
+    x.strokeStyle = 'rgba(120,50,40,0.25)'; x.lineWidth = 1.5; for (let y = 0; y < Hd; y += 22) { x.beginPath(); x.moveTo(0, y); x.lineTo(Wd, y); x.stroke(); }
+    for (let k = 0; k < 40; k++) { const cx = (k * 137) % Wd, cy = 40 + (k * 211) % 380; x.strokeStyle = 'rgba(255,236,215,0.85)'; x.lineWidth = 2.5; x.beginPath(); x.arc(cx, cy, 14, Math.PI, Math.PI * 1.85); x.arc(cx + 22, cy - 4, 9, Math.PI * 0.2, Math.PI * 1.1, true); x.stroke();
+      x.beginPath(); x.ellipse(cx + 8, cy - 12, 5, 3, 0.6, 0, 7); x.fillStyle = 'rgba(255,236,215,0.85)'; x.fill(); } }, false);
+  spTex.wrapS = spTex.wrapT = THREE.RepeatWrapping; spTex.repeat.set(1 / 18.2, 1 / 35.6); spTex.offset.set(0.5, 9.6 / 35.6);
+  const spMat = new THREE.MeshStandardMaterial({ color: '#d6836a', map: spTex, bumpMap: spTex, bumpScale: 0.8, roughness: 0.82, envMapIntensity: 0.35 });
+  [[2 * HX - 0.4, 25.1, 0.7, -49.0, spMat], [2 * HX - 1.1, 25.3, 0.5, -49.6, stone(ROSE, 0.45)], [2 * HX - 1.8, 25.5, 0.5, -50.1, stone('#c27059', 0.45)]].forEach(([ow, oh, d, z, m]) => {
+    const ta = new THREE.Shape(); ta.moveTo(-HX - 1.6, -9.6); ta.lineTo(HX + 1.6, -9.6); ta.lineTo(HX + 1.6, 26); ta.lineTo(-HX - 1.6, 26); ta.closePath();
+    ta.holes.push(cuspedArch(new THREE.Path(), ow, oh, 15, -9.4));
+    const t = add(new THREE.Mesh(new THREE.ExtrudeGeometry(ta, { depth: d, bevelEnabled: false, curveSegments: 12 }), m)); t.position.set(0, 0, z); });   // ~7 units out: its scallops dip into the top corners, the oculus stays clear
+  // roof: the square bay recedes through a faceted octagon (thick sandstone, catching light face by face) to the moulded oculus
   const coffer = cTex(256, 256, (x, Wd) => { x.fillStyle = '#d98a70'; x.fillRect(0, 0, Wd, Wd); x.strokeStyle = BAO.lime; x.lineWidth = 4; x.strokeRect(6, 6, Wd - 12, Wd - 12);
     cuspArch(x, Wd / 2, Wd - 40, 120, 150); x.fillStyle = '#8a3f33'; x.fill(); cuspArch(x, Wd / 2, Wd - 40, 136, 166); x.lineWidth = 3; x.stroke(); });
   coffer.repeat.set(1 / 2.5, 1 / 2.5);
-  const SZ = WELL.sky.z, cs = new THREE.Shape(); cs.moveTo(-HX - 3, ZB - 4); cs.lineTo(HX + 3, ZB - 4); cs.lineTo(HX + 3, ZN + 2); cs.lineTo(-HX - 3, ZN + 2); cs.closePath();
-  const oc = new THREE.Path(); oc.absarc(0, SZ, 6.85, 0, Math.PI * 2, true); cs.holes.push(oc);
-  const ceil = add(new THREE.Mesh(new THREE.ShapeGeometry(cs, 64), new THREE.MeshStandardMaterial({ map: coffer, roughness: 0.9, envMapIntensity: 0.3, side: THREE.DoubleSide })));
+  const RO = 6.85, RI = 4.4, OH = 3.0;
+  const cs = new THREE.Shape(); cs.moveTo(-HX - 3, ZB - 4); cs.lineTo(HX + 3, ZB - 4); cs.lineTo(HX + 3, ZN + 2); cs.lineTo(-HX - 3, ZN + 2); cs.closePath();
+  const oct = new THREE.Path(); for (let i = 0; i < 8; i++) { const a = -Math.PI / 8 - i * Math.PI / 4; const px = Math.cos(a) * RO, py = SZ + Math.sin(a) * RO; i ? oct.lineTo(px, py) : oct.moveTo(px, py); } oct.closePath(); cs.holes.push(oct);
+  const ceil = add(new THREE.Mesh(new THREE.ShapeGeometry(cs), new THREE.MeshStandardMaterial({ map: coffer, roughness: 0.9, envMapIntensity: 0.3, side: THREE.DoubleSide })));
   ceil.rotation.x = Math.PI / 2; ceil.position.y = TOP;
-  const ringMat = c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.82, side: THREE.DoubleSide, envMapIntensity: 0.35 });
-  const ringStep = (r0, r1, y, m) => { const rg = add(new THREE.Mesh(new THREE.RingGeometry(r0, r1, 96), m)); rg.rotation.x = Math.PI / 2; rg.position.set(0, y, SZ); };
+  const facetTex = cTex(256, 256, (x, Wd) => { x.fillStyle = '#e09a80'; x.fillRect(0, 0, Wd, Wd); x.strokeStyle = BAO.lime; x.lineWidth = 5; x.strokeRect(10, 6, Wd - 20, Wd - 12);
+    cuspArch(x, Wd / 2, Wd - 36, 110, 150); x.fillStyle = '#9a4a3c'; x.fill(); cuspArch(x, Wd / 2, Wd - 36, 124, 164); x.lineWidth = 3; x.stroke();
+    x.strokeStyle = 'rgba(110,45,35,0.4)'; x.lineWidth = 2; x.strokeRect(20, 16, Wd - 40, Wd - 32); });
+  facetTex.repeat.set(8, 1);
+  const facets = add(new THREE.Mesh(new THREE.CylinderGeometry(RI, RO, OH, 8, 1, true), new THREE.MeshStandardMaterial({ map: facetTex, bumpMap: facetTex, bumpScale: 0.6, roughness: 0.85, flatShading: true, side: THREE.DoubleSide, envMapIntensity: 0.35 })));
+  facets.rotation.y = Math.PI / 8; facets.position.set(0, TOP + OH / 2, SZ);
+  const ringM = c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.8, side: THREE.DoubleSide, envMapIntensity: 0.4 });
+  const ringFlat = (r0, r1, y, c) => { const rg = add(new THREE.Mesh(new THREE.RingGeometry(r0, r1, 96), ringM(c))); rg.rotation.x = Math.PI / 2; rg.position.set(0, y, SZ); };
+  const torus = (r, tube, y, c) => { const tr = add(new THREE.Mesh(new THREE.TorusGeometry(r, tube, 10, 96), ringM(c))); tr.rotation.x = Math.PI / 2; tr.position.set(0, y, SZ); };
+  const cyl = (r, y, h, m) => { const cy = add(new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 96, 1, true), m)); cy.position.set(0, y + h / 2, SZ); };
+  const R0 = WELL.sky.r, YT = TOP + OH;
+  ringFlat(R0 + 0.35, RI + 0.1, YT, '#e9a18a');                         // octagon meets circle
+  torus(R0 + 0.32, 0.1, YT - 0.02, '#f3dcc4');                          // three concentric mouldings stepping up into the oculus
+  cyl(R0 + 0.2, YT, 0.5, ringM('#e9a18a')); ringFlat(R0, R0 + 0.2, YT + 0.5, '#f3dcc4'); torus(R0 + 0.12, 0.08, YT + 0.5, '#f6e4d0');
   const drumTex = cTex(1024, 128, (x, Wd, Hh) => { x.fillStyle = BAO.roseL; x.fillRect(0, 0, Wd, Hh); x.fillStyle = BAO.lime; x.fillRect(0, 8, Wd, 6); x.fillRect(0, Hh - 14, Wd, 6);
-    for (let i = 0; i < 16; i++) { cuspArch(x, 32 + i * 64, Hh - 22, 34, 70); x.fillStyle = '#7a3a30'; x.fill(); } });
-  const riser = (r, y, h, m) => { const cy = add(new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 96, 1, true), m)); cy.position.set(0, y + h / 2, SZ); };
-  const ringTex = drumTex.clone(); ringTex.repeat.set(4, 1); ringTex.wrapS = THREE.RepeatWrapping;
-  const carved = new THREE.MeshStandardMaterial({ map: ringTex, roughness: 0.85, side: THREE.DoubleSide, envMapIntensity: 0.35 });
-  // rims flare outward going down (like the inside of a dome), so from the floor their near faces sit above the opening
-  const flare = (rb, rt, y, h, m) => { const cn = add(new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, 96, 1, true), m)); cn.position.set(0, y + h / 2, SZ); };
-  [[6.85, 5.85, TOP], [5.85, 4.85, TOP + 1.4], [4.85, 3.85, TOP + 2.8]].forEach(([rb, rt, y], i) => {
-    flare(rb, rt, y, 1.4, carved); ringStep(rt - 0.001, rt + 0.18, y + 1.4, ringMat(i % 2 ? '#f3dcc4' : '#e9a18a')); });
-  drumTex.repeat.set(3, 1); riser(WELL.sky.r, TOP + 4.2, 0.6, new THREE.MeshStandardMaterial({ map: drumTex, roughness: 0.85, side: THREE.DoubleSide, envMapIntensity: 0.35 }));
-  // soft daylight falling from the skylight
+    for (let i = 0; i < 16; i++) { cuspArch(x, 32 + i * 64, Hh - 22, 34, 70); x.fillStyle = '#7a3a30'; x.fill(); } }); drumTex.repeat.set(3, 1);
+  cyl(R0, YT + 0.5, TOP + 4.8 - (YT + 0.5), new THREE.MeshStandardMaterial({ map: drumTex, roughness: 0.85, side: THREE.DoubleSide, envMapIntensity: 0.35 }));   // thick reveal to the sky
+  torus(R0 + 0.05, 0.12, TOP + 4.8, '#f6e4d0');
+  // birds wheeling above the oculus (seen only through it)
+  const birdG = new THREE.BufferGeometry(); birdG.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, -0.5, 0.18, -0.1, -0.12, 0, 0.06, 0, 0, 0, 0.5, 0.18, -0.1, 0.12, 0, 0.06], 3)); birdG.computeVertexNormals();
+  for (let i = 0; i < 6; i++) { const b = new THREE.Mesh(birdG, new THREE.MeshBasicMaterial({ color: '#f4f1ec', side: THREE.DoubleSide, fog: false })); b.scale.setScalar(1.6); G.add(b); baoriBirds.push(b); }
+  // soft daylight falling from the oculus: a visible shaft and a gentle warm spot onto the pool and lower galleries
   const shH = TOP + 4.8 - waterLowY;
-  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(WELL.sky.r, 5.6, shH, 40, 1, true), new THREE.ShaderMaterial({
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(R0, 5.6, shH, 40, 1, true), new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
     vertexShader: `varying vec2 vUv; varying vec3 vN; varying vec3 vV; void main(){ vUv = uv; vec4 wp = modelMatrix * vec4(position, 1.0); vN = normalize(mat3(modelMatrix) * normal); vV = normalize(cameraPosition - wp.xyz); gl_Position = projectionMatrix * viewMatrix * wp; }`,
     fragmentShader: `varying vec2 vUv; varying vec3 vN; varying vec3 vV; void main(){ float edge = pow(abs(dot(normalize(vN), normalize(vV))), 1.5);
       float a = 0.05 * smoothstep(0.0, 0.35, vUv.y) * (0.55 + 0.45 * vUv.y) * edge; gl_FragColor = vec4(vec3(1.0, 0.86, 0.62) * a, 1.0); }` }));
   shaft.position.set(0, waterLowY + shH / 2, SZ); shaft.renderOrder = 30; G.add(shaft);
-  // the pool floor: side strips and front strip at coping level, back landing with paired stairs down to the pool
-  box(2 * HX, 1.6, 3.0, 0, COPE - 0.8, ZN - 1.5, pavMat);                                            // under the balcony
-  for (const sd of [-1, 1]) box(1.5, 1.6, DEP, sd * (HX - 0.75), COPE - 0.8, ZC, pavMat);           // side strips
-  box(2 * HX, 2.4, 2.6, 0, LAND - 1.2, ZB + 1.3, pavMat);                                            // landing
-  box(2 * HX - 3, 1.6, 1.2, 0, COPE - 0.8, ZB + 3.2, pavMat);                                        // strip in front of the landing
-  for (const sd of [-1, 1]) for (let k = 0; k < 4; k++) box(2.2, 0.2 * (k + 1), 0.3, sd * 3.2, COPE + 0.1 * (k + 1) - 0.0, ZB + 3.65 - k * 0.3, pavMat, true);
-  box(2 * HX - 3, 0.4, 15.6, 0, -9.9, -51.3, new THREE.MeshStandardMaterial({ color: '#2f6f66', roughness: 0.6 }));   // pool basin
+  const sky = new THREE.SpotLight('#ffe6c4', 26, 40, 0.55, 0.9, 1.4); sky.position.set(0, TOP + 6, SZ); sky.target.position.set(0, waterLowY, -52); G.add(sky, sky.target);
+  // the floor: landing around the recessed pool, sandstone coping, flanking stairs into the water, raised rear gallery with paired stairs
+  const PX = 6, PZ0 = -43.5, PZ1 = -59.1, PL = PZ0 - PZ1;
+  box(2 * HX, 2.0, ZN - PZ0, 0, LAND - 1.0, (ZN + PZ0) / 2, pavMat);                  // front landing (under the balcony)
+  for (const sd of [-1, 1]) box(HX - PX, 2.0, DEP, sd * (PX + (HX - PX) / 2), LAND - 1.0, ZC, pavMat);   // side landings
+  box(2 * PX, 2.0, 1.2, 0, LAND - 1.0, PZ1 - 0.6, pavMat);                                            // strip at the foot of the paired stairs
+  box(2 * HX, 2.0 + REAR - LAND, ZB - (PZ1 - 1.2) < 0 ? (PZ1 - 1.2) - ZB : 2.6, 0, (REAR + LAND - 2.0) / 2, (PZ1 - 1.2 + ZB) / 2, pavMat);   // raised rear gallery
+  for (const sd of [-1, 1]) for (let k = 0; k < 6; k++) { const hgt = 0.2 * (6 - k); box(1.9, hgt, 0.2, sd * 2.9, LAND + hgt / 2, PZ1 - 1.2 + 0.1 + k * 0.2, copeMat, true); }   // paired stairs down from the rear gallery
+  // coping lip around the pool, and the pool walls down to the water
+  const lip = (w, d, x, z) => box(w, 0.14, d, x, LAND + 0.07, z, copeMat, true);
+  lip(2 * PX + 0.6, 0.3, 0, PZ0 + 0.15); lip(2 * PX + 0.6, 0.3, 0, PZ1 - 0.15); for (const sd of [-1, 1]) lip(0.3, PL, sd * (PX + 0.15), (PZ0 + PZ1) / 2);
+  for (const sd of [-1, 1]) for (let k = 0; k < 4; k++) box(1.1, 0.12, 0.34, sd * (PX - 0.6), LAND - 0.17 * (k + 1), PZ0 - 0.6 - k * 0.34, copeMat, true);   // flanking flights into the water
+  box(2 * PX, 0.4, PL, 0, -9.9, (PZ0 + PZ1) / 2, new THREE.MeshStandardMaterial({ color: '#2f6f66', roughness: 0.6 }));   // pool basin
+  // pots on the landings and two small figures for scale
+  [[-6.6, LAND, -44.2], [6.6, LAND, -44.2], [-6.6, REAR, -61.8], [6.6, REAR, -61.8], [-1.0, REAR, -62.2], [1.0, REAR, -62.2]].forEach(([x, y, z]) => { const p = add(new THREE.Mesh(potG, potMat), true); p.position.set(x, y + 0.26, z); p.scale.setScalar(1.3); });
+  const figure = (cloth, x, y, z, ry) => { const f = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.32, 1.25, 12), new THREE.MeshStandardMaterial({ color: cloth, roughness: 0.7 })); body.position.y = 0.62;
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 10), new THREE.MeshStandardMaterial({ color: '#8d5236', roughness: 0.7 })); head.position.y = 1.38;
+    f.add(body, head); f.position.set(x, y, z); f.rotation.y = ry; f.traverse(m => { if (m.isMesh) { m.castShadow = m.receiveShadow = true; } }); G.add(f); return f; };
+  figure('#b8322b', -6.55, WL, -49.5, Math.PI / 2);                                                   // woman in red on the left gallery
+  const man = figure('#f1ebe0', -1.4, LAND, -59.75, 0.3); const turban = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), new THREE.MeshStandardMaterial({ color: '#c0392b' })); turban.position.y = 1.47; man.add(turban);
 }
 
 /* ---------- start ---------- */
