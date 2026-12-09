@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Lens Grid Studio · Jharokha</title>
-<meta name="description" content="A real-time 3D walk through a golden-hour palace: jharokha balconies with jali screens, a Mughal arcade with a reflecting channel, a honeycomb façade of windows, a stepwell and floating diyas. The cursor moves the sun, carries a diya flame, scatters marigold petals and ripples the water.">
+<meta name="description" content="A real-time 3D walk through a golden-hour palace: jharokha balconies with jali screens, a Mughal arcade with a reflecting channel, a baori of arched galleries around still water, a stepwell and floating diyas. The cursor moves the sun, carries a diya flame, scatters marigold petals and ripples the water.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
@@ -169,6 +169,7 @@ renderer.setPixelRatio(DPR);
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 let W = innerWidth, H = innerHeight;
 const rt = new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType, samples: 4 });
+rt.depthTexture = new THREE.DepthTexture(2, 2); rt.depthTexture.type = THREE.FloatType;   // feeds the ink linework in the post pass
 const scene = new THREE.Scene();
 const FOG = new THREE.Color('#f1c3a6');
 scene.fog = new THREE.Fog(FOG, 30, 110);
@@ -306,62 +307,52 @@ const rayTargets = [];
   for (const x of [-8, 8]) { const c = makeChhatri(1); c.position.set(x, 0.3, -37.5); G.add(c); }
 }
 
-/* 3 · Honeycomb façade of small jharokhas (hover lights a window and billows its curtain) */
+/* 3 · Baori: the stepwell interior as layered illustration, traced from the reference painting.
+   Front layer = near galleries, arch, skylight, stairs and pool with the back wall cut out; back layer = the
+   whole painting set further back, so the back wall and its nested arches shift against the frame. */
 const FZ = -68;
 let curtain, hoverArr, winGlow;
+const BAORI = { hf: 23, bottom: -0.6, aspect: 2048 / 1341, inner: 0.3704, backGap: 4, stop: 0.5 };
+let baoriFront, baoriBack;
 {
   const G = new THREE.Group(); groups.facade = G; scene.add(G);
-  const rows = [];
-  for (let r = 0; r < 10; r++) { const cols = r < 6 ? 13 : 13 - (r - 5) * 2; for (let c = 0; c < cols; c++) rows.push([(c - (cols - 1) / 2) * 2.15 + (r % 2 ? 0.5 : 0), 2.2 + r * 2.3]); }
-  const n = rows.length;
-  // stepped silhouette wall
-  const s = new THREE.Shape(); s.moveTo(-15.5, -1);
-  s.lineTo(15.5, -1); s.lineTo(15.5, 15.4);
-  for (let r = 6; r < 10; r++) { const hw = (13 - (r - 5) * 2) * 1.075 + 0.8; s.lineTo(hw, 1.2 + r * 2.3); s.lineTo(hw, 1.2 + (r + 1) * 2.3); }
-  s.lineTo(-((13 - 8) * 1.075 + 0.8), 1.2 + 10 * 2.3);
-  for (let r = 9; r >= 6; r--) { const hw = (13 - (r - 5) * 2) * 1.075 + 0.8; s.lineTo(-hw, 1.2 + (r + 1) * 2.3); s.lineTo(-hw, 1.2 + r * 2.3); }
-  s.lineTo(-15.5, 15.4); s.closePath();
-  const wall = sh(new THREE.Mesh(new THREE.ExtrudeGeometry(s, { depth: 1.2, bevelEnabled: false }), wallMat)); wall.position.z = FZ - 1.2; G.add(wall); rayTargets.push(wall);
-  // angled (half-hexagon) bay like a real jharokha, flat front face for the jali
-  const bayG = new THREE.CylinderGeometry(1.05, 1.05, 1.85, 3, 1, false, -Math.PI / 2, Math.PI); bayG.scale(1, 1, 0.75);
-  const domeG = domeGeo(0.5, 18), jaliG = new THREE.PlaneGeometry(0.98, 1.35), curtG = new THREE.PlaneGeometry(1.0, 1.37, 6, 8);
-  const bays = new THREE.InstancedMesh(bayG, deepMat, n), domes = new THREE.InstancedMesh(domeG, trimMat, n), jalis = new THREE.InstancedMesh(jaliG, jaliMat, n);
-  hoverArr = new Float32Array(n);
-  curtG.setAttribute('aHover', new THREE.InstancedBufferAttribute(hoverArr, 1));
-  curtain = new THREE.InstancedMesh(curtG, new THREE.ShaderMaterial({
-    uniforms: { uTime: { value: 0 } },
-    vertexShader: `attribute float aHover; uniform float uTime; varying vec2 vUv; varying float vH;
-      void main(){ vUv = uv; vH = aHover; vec3 p = position;
-        float wave = sin(uv.y * 5.0 + uTime * 3.2 + p.x * 3.0) * 0.5 + sin(uv.x * 7.0 - uTime * 2.1) * 0.3;
-        p.z += wave * 0.12 * aHover * (1.0 - uv.y * 0.6); p.x += wave * 0.04 * aHover;
-        gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(p, 1.0); }`,
-    fragmentShader: `varying vec2 vUv; varying float vH;
-      void main(){ vec3 cold = vec3(0.30, 0.10, 0.10); vec3 warm = vec3(2.6, 1.55, 0.7);
-        float fold = 0.85 + 0.15 * sin(vUv.x * 30.0);
-        gl_FragColor = vec4(mix(cold, warm, vH) * fold, 1.0); }`
-  }), n);
-  const d = new THREE.Object3D();
-  rows.forEach(([x, y], i) => {
-    d.position.set(x, y, FZ + 0.02); d.rotation.set(0, 0, 0); d.scale.set(1, 1, 1); d.updateMatrix(); bays.setMatrixAt(i, d.matrix);
-    d.position.set(x, y + 0.92, FZ + 0.15); d.scale.set(2.0, 0.9, 1.4); d.updateMatrix(); domes.setMatrixAt(i, d.matrix);
-    d.position.set(x, y - 0.05, FZ + 0.72); d.scale.set(1, 1, 1); d.updateMatrix(); curtain.setMatrixAt(i, d.matrix);
-    d.position.set(x, y - 0.05, FZ + 0.74); d.updateMatrix(); jalis.setMatrixAt(i, d.matrix);
-  });
-  [bays, domes, jalis].forEach(m => { m.castShadow = m.receiveShadow = true; G.add(m); });
-  G.add(curtain);
-  // warm bloom in front of a lit window (shares the hover values)
-  const glowG = new THREE.PlaneGeometry(2.2, 2.4);
-  glowG.setAttribute('aHover', new THREE.InstancedBufferAttribute(hoverArr, 1));
-  winGlow = new THREE.InstancedMesh(glowG, new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-    vertexShader: `attribute float aHover; varying vec2 vUv; varying float vH;
-      void main(){ vUv = uv; vH = aHover; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }`,
-    fragmentShader: `varying vec2 vUv; varying float vH;
-      void main(){ vec2 q = (vUv - 0.5) * vec2(1.0, 1.15); float d = length(q);
-        float g = smoothstep(0.5, 0.0, d); gl_FragColor = vec4(vec3(1.3, 0.62, 0.22) * g * g * vH, 1.0); }`
-  }), n);
-  rows.forEach(([x, y], i) => { d.position.set(x, y - 0.05, FZ + 0.9); d.rotation.set(0, 0, 0); d.scale.set(1, 1, 1); d.updateMatrix(); winGlow.setMatrixAt(i, d.matrix); });
-  winGlow.renderOrder = 50; winGlow.frustumCulled = false; G.add(winGlow);
+  // no hoverable windows here any more: empty stand-ins keep the shared hover code inert
+  hoverArr = new Float32Array(0);
+  const g0 = new THREE.PlaneGeometry(1, 1); g0.setAttribute('aHover', new THREE.InstancedBufferAttribute(hoverArr, 1));
+  curtain = new THREE.InstancedMesh(g0, new THREE.ShaderMaterial({ uniforms: { uTime: { value: 0 } } }), 0);
+  winGlow = new THREE.InstancedMesh(g0, new THREE.MeshBasicMaterial(), 0);
+  // painted layers keep their own colours: undo the post pass's ACES + sRGB so the painting comes out as drawn
+  const paint = (src, cut) => {
+    const tex = new THREE.TextureLoader().load(src); tex.colorSpace = THREE.NoColorSpace; tex.anisotropy = 8; tex.minFilter = THREE.LinearMipmapLinearFilter;
+    return new THREE.ShaderMaterial({
+      uniforms: { map: { value: tex }, uCut: { value: cut ? 1 : 0 } },
+      vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      fragmentShader: `uniform sampler2D map; uniform float uCut; varying vec2 vUv;
+        vec3 toLin(vec3 c){ return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)); }
+        vec3 invAces(vec3 y){ y = clamp(y, 0., 0.985); vec3 a = 2.51 - 2.43 * y, b = 0.03 - 0.59 * y, c = -0.14 * y; return (-b + sqrt(b * b - 4. * a * c)) / (2. * a); }
+        void main(){ vec4 t = texture2D(map, vUv); if (uCut > 0.5 && t.a < 0.5) discard; gl_FragColor = vec4(invAces(toLin(t.rgb)), 1.0); }`
+    });
+  };
+  const wf = BAORI.hf * BAORI.aspect;
+  baoriFront = new THREE.Mesh(new THREE.PlaneGeometry(wf, BAORI.hf), paint('assets/baori-front.webp', true));
+  baoriFront.position.set(0, BAORI.bottom + BAORI.hf / 2, FZ); G.add(baoriFront); rayTargets.push(baoriFront);
+  // back layer = the back wall plus a margin (image x 19.5–80.5 %, y 25.5–82.5 %), only ever seen through the cut
+  baoriBack = new THREE.Mesh(new THREE.PlaneGeometry(wf * BAORI.inner * 0.61, BAORI.hf * 0.57), paint('assets/baori-back.webp', false));
+  baoriBack.userData.offset = new THREE.Vector3(0, (0.5 - 0.54) * BAORI.hf, 0);
+  G.add(baoriBack);   // placed by placeBaori() once the camera path exists
+  // sandstone parapet and side piers frame the painting, so its edges never meet open sky
+  const capMat = boxStone;
+  const cap = sh(new THREE.Mesh(new THREE.BoxGeometry(wf + 1.6, 1.3, 2.2), capMat)); cap.position.set(0, BAORI.bottom + BAORI.hf + 0.6, FZ + 0.3); G.add(cap);
+  const cap2 = sh(new THREE.Mesh(new THREE.BoxGeometry(wf + 2.4, 0.35, 2.8), capMat)); cap2.position.set(0, BAORI.bottom + BAORI.hf + 1.4, FZ + 0.3); G.add(cap2);
+  [-1, 1].forEach(sd => { const pier = sh(new THREE.Mesh(new THREE.BoxGeometry(1.2, BAORI.hf + 1.3, 2.2), capMat)); pier.position.set(sd * (wf / 2 + 0.2), BAORI.bottom + (BAORI.hf + 1.3) / 2, FZ + 0.3); G.add(pier); });
+}
+// line the back layer up behind the cut as seen from the chapter's stop: same sight lines, further away
+function placeBaori() {
+  const saved = { prog, drift: P.drift }; prog = BAORI.stop; P.drift = 0; sm.set(0, 0); sm2.set(0, 0); placeCamera(0);
+  const C = camera.position.clone(); prog = saved.prog; P.drift = saved.drift;
+  const k = (C.z - (FZ - BAORI.backGap)) / (C.z - FZ);
+  baoriBack.position.copy(C).add(baoriFront.position.clone().add(baoriBack.userData.offset).sub(C).multiplyScalar(k));
+  baoriBack.scale.setScalar(k);
 }
 
 /* 4–5 · Stepwell with zig-zag flights, ending at the water with floating diyas */
@@ -370,10 +361,10 @@ const waterLowY = 0.3 - 9.5 * SW.step;
 {
   const G = new THREE.Group(); groups.well = G; scene.add(G);
   const parts = [], col = new THREE.Color();
-  const box = (w, h, d, x, y, z, shade) => { const b = new THREE.BoxGeometry(w, h, d); b.translate(x, y, z); col.set('#efbca4').multiplyScalar(shade); const c = new Float32Array(b.attributes.position.count * 3); for (let i = 0; i < c.length; i += 3) { c[i] = col.r; c[i + 1] = col.g; c[i + 2] = col.b; } b.setAttribute('color', new THREE.BufferAttribute(c, 3)); parts.push(b); };
+  const box = (w, h, d, x, y, z, shade) => { const b = new THREE.BoxGeometry(w, h, d); b.translate(x, y, z); const flight = shade >= 10; col.set(flight ? '#f3c7a8' : '#e7a688').multiplyScalar(flight ? shade - 10 : shade); const c = new Float32Array(b.attributes.position.count * 3); for (let i = 0; i < c.length; i += 3) { c[i] = col.r; c[i + 1] = col.g; c[i + 2] = col.b; } b.setAttribute('color', new THREE.BufferAttribute(c, 3)); parts.push(b); };
   const bottom = 0.3 - SW.levels * SW.step - 1;
   for (let L = 0; L < SW.levels; L++) {
-    const top = 0.3 - L * SW.step, inn = SW.half - (L + 1) * SW.inset, h = top - bottom, shade = (1.0 - L * 0.04) * (L % 2 ? 0.86 : 1);
+    const top = 0.3 - L * SW.step, inn = SW.half - (L + 1) * SW.inset, h = top - bottom, shade = (1.0 - L * 0.035) * (L % 2 ? 0.84 : 1);
     box(SW.half * 2, h, SW.half - inn, 0, (top + bottom) / 2, SW.z - SW.half + (SW.half - inn) / 2, shade);
     box(SW.half * 2, h, SW.half - inn, 0, (top + bottom) / 2, SW.z + SW.half - (SW.half - inn) / 2, shade);
     box(SW.half - inn, h, inn * 2, -SW.half + (SW.half - inn) / 2, (top + bottom) / 2, SW.z, shade);
@@ -385,7 +376,7 @@ const waterLowY = 0.3 - 9.5 * SW.step;
       const kk = L % 2 ? 2 - k : k;
       const along = s + sg * kk * 0.42, y = top - 0.15 - k * 0.3, out = 0.24;
       const [x, z, w, dd] = side === 0 ? [along, SW.z - inn - out / 2, 0.42, out] : side === 1 ? [along, SW.z + inn + out / 2, 0.42, out] : side === 2 ? [-inn - out / 2, SW.z + along, out, 0.42] : [inn + out / 2, SW.z + along, out, 0.42];
-      box(w, 0.3, dd, x, y, z, (1.0 - L * 0.04) * 1.18);
+      box(w, 0.3, dd, x, y, z, 10 + (1.0 - L * 0.035));   // 10+ marks a stair flight
     }
   }
   const geo = mergeGeometries(parts);
@@ -537,7 +528,7 @@ const waterShader = {
 const makeWater = (w, d, color, alpha) => { const r = new Reflector(new THREE.PlaneGeometry(w, d), { textureWidth: 512, textureHeight: 512, clipBias: 0.003, color: new THREE.Color(color), shader: waterShader }); r.material.transparent = true; r.material.uniforms.uAlpha.value = alpha; r.rotation.x = -Math.PI / 2; scene.add(r); return r; };
 const water1 = makeWater(21, 53, '#cf9c8c', 0.72); water1.position.set(0, 0, -12.5);
 const wHalf = (SW.half - SW.levels * SW.inset) * 2 + 0.4;
-const water2 = makeWater(wHalf, wHalf, '#4f8a78', 0.9); water2.position.set(0, waterLowY, SW.z);
+const water2 = makeWater(wHalf, wHalf, '#4f9a8a', 0.9); water2.position.set(0, waterLowY, SW.z);
 // never render one pool's reflection while the other is rendering (avoids recursion)
 for (const [a, b] of [[water1, water2], [water2, water1]]) { const ob = a.onBeforeRender; a.onBeforeRender = function (...args) { const v = b.visible; b.visible = false; ob.apply(this, args); b.visible = v; }; }
 const waters = [water1, water2];
@@ -574,11 +565,25 @@ function drawText() {
 /* ---------- lens pass + tone mapping ---------- */
 const post = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
   uniforms: { tDiffuse: { value: rt.texture }, u_time: { value: 0 }, u_maxDistort: { value: 0.4 }, u_bendAmount: { value: -0.15 }, u_vignetteStrength: { value: 0.06 },
-    u_grain: { value: 0.055 }, u_exposure: { value: 1 }, u_fluid: { value: null }, u_smear: { value: 0.003 }, u_fade: { value: 0 }, u_fadeColor: { value: new THREE.Color('#f2d2bd') } },
+    u_grain: { value: 0.055 }, u_exposure: { value: 1 }, u_fluid: { value: null }, u_smear: { value: 0.003 }, u_fade: { value: 0 }, u_fadeColor: { value: new THREE.Color('#f2d2bd') },
+    u_depth: { value: rt.depthTexture }, u_nf: { value: new THREE.Vector2(0.1, 500) }, u_texel: { value: new THREE.Vector2(1, 1) }, u_ink: { value: 1 }, u_inkColor: { value: new THREE.Color('#5c2416') } },
   vertexShader: fsVert,
   fragmentShader: `precision highp float;
     uniform sampler2D tDiffuse; uniform float u_time; uniform float u_maxDistort; uniform float u_bendAmount; uniform float u_vignetteStrength; uniform float u_grain;
     uniform float u_exposure; uniform sampler2D u_fluid; uniform float u_smear; uniform float u_fade; uniform vec3 u_fadeColor; varying vec2 vUv;
+    uniform sampler2D u_depth; uniform vec2 u_nf; uniform vec2 u_texel; uniform float u_ink; uniform vec3 u_inkColor;
+    // reciprocal view depth is linear across any flat surface, so its Laplacian is ~0 on planes and spikes at creases and silhouettes
+    float rz(vec2 uv){ float d = texture2D(u_depth, uv).x; float z = u_nf.x * u_nf.y / (u_nf.y - d * (u_nf.y - u_nf.x)); return 1. / z; }
+    float ink(vec2 uv){
+      float d0 = texture2D(u_depth, uv).x; if (d0 >= 0.99999) return 0.;          // sky
+      float c = rz(uv), z = 1. / c;
+      float l = 0.;
+      for (int k = 1; k <= 2; k++){ vec2 o = u_texel * float(k) * 0.75;
+        l = max(l, abs(rz(uv + vec2(o.x, 0.)) + rz(uv - vec2(o.x, 0.)) - 2. * c));
+        l = max(l, abs(rz(uv + vec2(0., o.y)) + rz(uv - vec2(0., o.y)) - 2. * c)); }
+      float e = smoothstep(0.004, 0.02, l / c);
+      return e * smoothstep(140., 35., z);                                        // calm the far distance
+    }
     vec2 barrel(vec2 c, float a){ vec2 cc = c - 0.5; return c + cc * dot(cc, cc) * a; }
     float sat(float t){ return clamp(t, 0., 1.); }
     vec4 spectrum(float t){ float lo = step(t, .5), hi = 1. - lo, w = sat(1. - abs(2. * sat((t - 1./6.) / (4./6.)) - 1.));
@@ -591,6 +596,11 @@ const post = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMater
       vec4 sum = vec4(0.), sw = vec4(0.);
       for (int i = 0; i < 5; i++){ float t = float(i) / 5.; vec4 w = spectrum(t); sw += w; sum += w * texture2D(tDiffuse, barrel(base, u_bendAmount * u_maxDistort * t)); }
       vec3 col = toSRGB(aces((sum / sw).rgb * u_exposure));
+      if (u_ink > 0.) {                                                            // clean architectural linework
+        vec2 iu = barrel(base, u_bendAmount * u_maxDistort * 0.4);
+        float keep = clamp(texture2D(tDiffuse, iu).a, 0., 1.);                     // painted (projected) areas carry their own lines
+        col = mix(col, u_inkColor, ink(iu) * keep * 0.62 * u_ink);
+      }
       vec2 uv2 = vUv * (1. - vUv.yx); col *= pow(uv2.x * uv2.y * 20., u_vignetteStrength);
       col += (hash12(gl_FragCoord.xy + u_time * 61.) - 0.5) * u_grain;
       col = mix(col, u_fadeColor, u_fade);
@@ -607,7 +617,7 @@ const tgtPath = new THREE.CatmullRomCurve3([V(0, 5.2, -8), V(0, 3.6, -12), V(0, 
 const CHAPTERS = [
   { t: 0.0, n: '01 · Courtyard', title: 'Jharokha', d: 'Carved balconies with jali screens. Move the cursor to move the sun.', sun: [-55, 28], show: ['court', 'arcade'] },
   { t: 0.22, n: '02 · Arcade', title: 'Reflecting channel', d: 'Cusped arches over a still channel of water.', sun: [-70, 32], show: ['court', 'arcade', 'facade'] },
-  { t: 0.46, n: '03 · Façade', title: 'Hawa Mahal', d: 'A honeycomb of windows. Hover one to light it.', sun: [-35, 30], show: ['arcade', 'facade', 'well'] },
+  { t: 0.46, n: '03 · Baori', title: 'Baori', d: 'Tiers of arches around still water.', sun: [-35, 30], show: ['arcade', 'facade', 'well'] },
   { t: 0.68, n: '04 · Stepwell', title: 'Descent', d: 'Zig-zag flights folding down to the water.', sun: [-20, 62], show: ['facade', 'well'] },
   { t: 0.88, n: '05 · Ghat', title: 'Diyas at dusk', d: 'Floating lamps. Your cursor carries a flame.', sun: [-15, 55], show: ['facade', 'well'] }
 ];
@@ -714,6 +724,8 @@ function resize() {
   W = innerWidth; H = innerHeight;
   renderer.setSize(W, H, false);
   rt.setSize(Math.round(W * DPR), Math.round(H * DPR));
+  post.material.uniforms.u_texel.value.set(1 / rt.width, 1 / rt.height); post.material.uniforms.u_nf.value.set(camera.near, camera.far);
+  if (typeof PJ !== 'undefined') PJ.scale.value = (W * DPR) / 1344;
   camera.aspect = W / H; camera.fov = W / H < 1 ? 66 : W / H < 1.3 ? 54 : 45; camera.updateProjectionMatrix();
   waters.forEach(w => { w.material.uniforms.uRes.value.set(W * DPR, H * DPR); w.getRenderTarget().setSize(Math.round(W * DPR * 0.5), Math.round(H * DPR * 0.5)); });
   dust.material.uniforms.uH.value = H; diyaFlames.material.uniforms.uScale.value = H / 900 * DPR;
@@ -853,6 +865,97 @@ function frame() {
   requestAnimationFrame(frame);
 }
 
+/* ---------- illustrated look: camera-projected artwork on v2's own geometry ----------
+   Each chapter view is captured from v2's camera, repainted as an illustration, and projected back
+   from that same camera. A depth snapshot limits it to surfaces that camera could see, a stretch guard
+   drops it where a later camera move would magnify it, and the live lighting is kept by scaling the
+   art by (lighting now / lighting at capture). Later projectors paint over earlier ones. */
+const PJ_SLOTS = 2;
+const PJ = { mix: { value: 1 }, exposure: { value: 1 }, scale: { value: 1 },
+  slots: Array.from({ length: PJ_SLOTS }, () => ({ on: { value: 0 }, mat: { value: new THREE.Matrix4() }, ill: { value: null }, ref: { value: null }, depth: { value: null }, nf: { value: new THREE.Vector2(0.1, 500) } })) };
+const PJ_GLSL = `
+  uniform float uProjMix; uniform float uProjExposure; uniform float uProjScale;
+  ${Array.from({ length: PJ_SLOTS }, (_, i) => `uniform sampler2D tProjIll${i}; uniform sampler2D tProjRef${i}; uniform sampler2D tProjDepth${i}; uniform mat4 uProjMat${i}; uniform vec2 uProjNF${i}; uniform float uProjOn${i};`).join('\n  ')}
+  vec3 pj_aces(vec3 x){ return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0., 1.); }
+  vec3 pj_toSRGB(vec3 c){ c = max(c, 0.); return mix(c * 12.92, 1.055 * pow(c, vec3(1. / 2.4)) - 0.055, step(0.0031308, c)); }
+  vec3 pj_toLin(vec3 c){ return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)); }
+  vec3 pj_invAces(vec3 y){ y = clamp(y, 0., 0.985); vec3 a = 2.51 - 2.43 * y, b = 0.03 - 0.59 * y, c = -0.14 * y; return (-b + sqrt(b * b - 4. * a * c)) / (2. * a); }
+  float pj_weight(mat4 M, sampler2D D, vec2 nf, vec3 wp, out vec2 uv, bool depthTest){
+    vec4 pc = M * vec4(wp, 1.); uv = vec2(-1.); if (pc.w <= 0.) return 0.;
+    vec3 n = pc.xyz / pc.w; uv = n.xy * 0.5 + 0.5;
+    if (uv.x < 0. || uv.y < 0. || uv.x > 1. || uv.y > 1.) return 0.;
+    float e = smoothstep(0.0, 0.035, min(min(uv.x, 1. - uv.x), min(uv.y, 1. - uv.y)));
+    if (depthTest) {
+      float d = texture2D(D, uv).x;
+      float zs = nf.x * nf.y / (nf.y - (n.z * 0.5 + 0.5) * (nf.y - nf.x)), zd = nf.x * nf.y / (nf.y - d * (nf.y - nf.x));
+      if (zs > zd * 1.01 + 0.06) return 0.;
+    }
+    float mag = length(fwidth(uv * vec2(1344., 752.))) * uProjScale;   // stretch guard
+    return e * smoothstep(0.3, 0.55, mag) * uProjMix;
+  }
+  vec3 pj_one(vec3 base, vec3 col, vec3 wp, mat4 M, sampler2D I, sampler2D R, sampler2D D, vec2 nf){
+    vec2 uv; float w = pj_weight(M, D, nf, wp, uv, true); if (w <= 0.) return base;
+    vec3 now = pj_toSRGB(pj_aces(col * uProjExposure)), ref = texture2D(R, uv).rgb, ill = texture2D(I, uv).rgb;
+    vec3 ratio = clamp((now + 0.04) / (ref + 0.04), 0.55, 1.7);          // keeps the live sun, shadows, hover glow
+    return mix(base, pj_invAces(pj_toLin(clamp(ill * ratio, 0., 0.985))) / uProjExposure, w);
+  }
+  vec3 pj_apply(vec3 col, vec3 wp){
+    vec3 o = col;
+    ${Array.from({ length: PJ_SLOTS }, (_, i) => `if (uProjOn${i} > 0.5) o = pj_one(o, col, wp, uProjMat${i}, tProjIll${i}, tProjRef${i}, tProjDepth${i}, uProjNF${i});`).join('\n    ')}
+    return o;
+  }
+  float pj_cover(vec3 wp){ float w = 0.; vec2 uv;
+    ${Array.from({ length: PJ_SLOTS }, (_, i) => `if (uProjOn${i} > 0.5) w = max(w, pj_weight(uProjMat${i}, tProjDepth${i}, uProjNF${i}, wp, uv, true));`).join('\n    ')}
+    return w; }
+  vec3 pj_sky(vec3 c, vec3 dir){
+    vec2 uv; float w;
+    ${Array.from({ length: PJ_SLOTS }, (_, i) => `if (uProjOn${i} > 0.5) { w = pj_weight(uProjMat${i}, tProjDepth${i}, uProjNF${i}, dir, uv, false) * step(0.99999, min(min(texture2D(tProjDepth${i}, uv + vec2(0.008, 0.)).x, texture2D(tProjDepth${i}, uv - vec2(0.008, 0.)).x), min(texture2D(tProjDepth${i}, uv + vec2(0., 0.014)).x, min(texture2D(tProjDepth${i}, uv - vec2(0., 0.014)).x, texture2D(tProjDepth${i}, uv).x)))); if (w > 0.) c = mix(c, pj_invAces(pj_toLin(clamp(texture2D(tProjIll${i}, uv).rgb, 0., 0.985))) / uProjExposure, w); }`).join('\n    ')}
+    return c;
+  }`;
+const pjUniforms = sh => { Object.assign(sh.uniforms, { uProjMix: PJ.mix, uProjExposure: PJ.exposure, uProjScale: PJ.scale });
+  PJ.slots.forEach((s, i) => Object.assign(sh.uniforms, { [`tProjIll${i}`]: s.ill, [`tProjRef${i}`]: s.ref, [`tProjDepth${i}`]: s.depth, [`uProjMat${i}`]: s.mat, [`uProjNF${i}`]: s.nf, [`uProjOn${i}`]: s.on })); };
+function patchStandard(m) {
+  if (m.userData.pj) return; m.userData.pj = true;
+  m.onBeforeCompile = sh => {
+    pjUniforms(sh);
+    sh.vertexShader = 'varying vec3 vProjW;\n' + sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+      vec4 pjW = vec4(transformed, 1.0);
+      #ifdef USE_INSTANCING
+        pjW = instanceMatrix * pjW;
+      #endif
+      vProjW = (modelMatrix * pjW).xyz;`);
+    sh.fragmentShader = 'varying vec3 vProjW;\n' + PJ_GLSL + '\n' + sh.fragmentShader.replace('#include <opaque_fragment>', '#include <opaque_fragment>\n  gl_FragColor.rgb = pj_apply(gl_FragColor.rgb, vProjW); gl_FragColor.a = 1.0 - pj_cover(vProjW);');
+  };
+  m.needsUpdate = true;
+}
+function patchSky(m) {
+  if (m.userData.pj) return; m.userData.pj = true;
+  m.onBeforeCompile = sh => { pjUniforms(sh); sh.fragmentShader = PJ_GLSL + '\n' + sh.fragmentShader.replace('gl_FragColor = vec4(c, 1.0); }', 'c = pj_sky(c, vDir); gl_FragColor = vec4(c, 1.0); }'); };
+  m.needsUpdate = true;
+}
+// show exactly what v2 shows at scroll position `at` (its chapter groups and water), for captures and depth snapshots
+function showAt(at) { const vis = new Set(CHAPTERS[chapterAt(at)].show); for (const key in groups) groups[key].visible = vis.has(key); water1.visible = at < 0.62; water2.visible = at > 0.5; }
+function projectorCamera(at, fovAdd, CW, CH) {
+  const saved = { prog, drift: P.drift }; prog = at; P.drift = 0; sm.set(0, 0); sm2.set(0, 0); placeCamera(0);
+  const pc = camera.clone(); pc.fov = 45 + fovAdd; pc.aspect = CW / CH; pc.updateProjectionMatrix(); pc.updateMatrixWorld();
+  prog = saved.prog; P.drift = saved.drift; return pc;
+}
+async function setupProjection(slot, name, at, fovAdd = 8, CW = 1344, CH = 752) {
+  const load = src => new Promise((res, rej) => new THREE.TextureLoader().load(src, t => { t.colorSpace = THREE.NoColorSpace; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 8; res(t); }, undefined, rej));
+  const [ill, ref] = await Promise.all([load(`assets/${name}-illus.jpg`), load(`assets/${name}-ref.jpg`)]);
+  const S = PJ.slots[slot]; S.ill.value = ill; S.ref.value = ref;
+  const pc = projectorCamera(at, fovAdd, CW, CH);
+  S.mat.value.multiplyMatrices(pc.projectionMatrix, pc.matrixWorldInverse); S.nf.value.set(pc.near, pc.far);
+  const drt = new THREE.WebGLRenderTarget(CW, CH, { depthTexture: new THREE.DepthTexture(CW, CH), depthBuffer: true });
+  showAt(at); [dust, petals, flame].forEach(o => { o.visible = false; });
+  renderer.setRenderTarget(drt); renderer.render(scene, pc); renderer.setRenderTarget(null);
+  [dust, petals, flame].forEach(o => { o.visible = true; });
+  S.depth.value = drt.depthTexture; S.on.value = 1;
+  const skip = new Set([petals, diyas]);
+  scene.traverse(o => { if (!o.isMesh || skip.has(o) || o.parent === groups.facade) return; const ms = Array.isArray(o.material) ? o.material : [o.material];
+    ms.forEach(m => { if (m.isMeshStandardMaterial) patchStandard(m); else if (m.uniforms === skyU) patchSky(m); }); });
+}
+
 /* ---------- start ---------- */
 (async () => {
   let shown = 0; const tick = v => { shown = Math.max(shown, v); pct.textContent = `Loading ${Math.round(shown)}%`; };
@@ -860,6 +963,10 @@ function frame() {
   try { await Promise.all([document.fonts.load('italic 400 80px "Instrument Serif"'), document.fonts.load('500 80px "Inter Tight"'), document.fonts.load('400 20px "Inter Tight"')]); } catch (e) {}
   tick(55); resize();
   sun.target.position.set(0, 4, -8);
+  placeBaori();
+  PJ.scale.value = rt.width / 1344;
+  try { await setupProjection(0, 'ch1', 0, 8); } catch (e) { console.warn('chapter 1 illustration not loaded', e); }
+  if (PJ.slots[0].on.value) water1.material.uniforms.color.value.set('#6aa69a');   // jade pool to match the illustrated courtyard
   renderer.compile(scene, camera); tick(85);
   frame(); tick(100); pct.textContent = 'Ready';
   enterBtn.classList.add('on'); enterBtn.focus({ preventScroll: true });
