@@ -6,7 +6,7 @@ A real-time three.js walk through a golden-hour Indian palace, in five scroll ch
 
 1. **Jharokha courtyard:** carved overhanging balconies with jali screens above a jade pool, shown as an illustration projected onto the 3D scene from the camera's own viewpoint (the cursor still moves the sun across it)
 2. **Reflecting channel:** a Mughal arcade of cusped arches whose channel runs through a tall scalloped entrance arch into the baori
-3. **Baori:** one continuous 3D water court: arcades with stepped arch orders, aligned piers with plinths and capitals, bracketed cornices, carved spandrels and low jali; a square roof bay receding through a faceted octagon to a moulded circular oculus with birds overhead; a layered multifoil arch in the foreground; a recessed pool with coping, flanking stairs and a raised rear gallery with paired stairs. The reveal camera (wide lens, eye height and gaze solved against the reference painting) reproduces its composition
+3. **Baori:** one continuous 3D water court: arcades with stepped arch orders, aligned piers with plinths and capitals, bracketed cornices, carved spandrels and low jali; a square roof bay receding through a faceted octagon to a moulded circular oculus with birds overhead; a layered multifoil arch in the foreground; a recessed pool with coping, flanking stairs and a raised rear gallery with paired stairs, all paved in rose sandstone. The reveal camera (wide lens, eye height and gaze solved against the reference painting) reproduces its composition
 4. **Stepwell descent:** down the same shaft to the pool seen at the reveal, with the galleries mirrored in the water
 5. **Diyas at dusk:** floating lamps on the stepwell water, each with its own ripple rings and warm glow
 
