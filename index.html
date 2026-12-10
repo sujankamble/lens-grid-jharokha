@@ -406,32 +406,42 @@ const waterLowY = 0.3 - 9.5 * SW.step;
 // floating diyas: shallow terracotta bowls (solid clay floor, rounded underside, a real rim, a pinched wick spout),
 // a thin film of oil, a cotton wick, and a small tapered flame anchored to the wick tip. Each lamp has its own lit state.
 const DIYA_N = 46, diyaData = [], DIYA_S = 1.8;
-const WICK_TIP = new THREE.Vector3(0.212, 0.108, 0);           // charred wick tip at the spout, in bowl space
-const WICK_FLAME = new THREE.Vector3(0.214, 0.114, 0);        // flame anchor: the sprite is drawn base-down from here, on the wick tip
+const WICK_TIP = new THREE.Vector3(0.187, 0.118, 0);           // charred wick tip at the spout, in bowl space
+const WICK_FLAME = new THREE.Vector3(0.19, 0.13, 0);           // just above the lip so the clay never hides the sprite's anchor        // flame anchor: the sprite is drawn base-down from here, on the wick tip
 let diyas, diyaFlames, diyaOil, diyaWick;
 {
   // one continuous clay bowl: lathe-turned profile (rounded solid base, shallow concave interior, rim), then the rim is
   // pinched and drawn out into a spout, so the spout grows out of the bowl itself; a slight wobble keeps the rim hand-made
-  const prof = [[0, 0], [0.06, 0.004], [0.11, 0.016], [0.15, 0.04], [0.172, 0.07], [0.177, 0.086], [0.17, 0.096], [0.157, 0.093], [0.14, 0.076], [0.1, 0.054], [0.05, 0.046], [0, 0.044]].map(([r, y]) => new THREE.Vector2(r, y));
-  const bowlG = new THREE.LatheGeometry(prof, 56);
+  const prof = [[0, 0], [0.08, 0.002], [0.12, 0.009], [0.145, 0.025], [0.158, 0.05], [0.164, 0.075], [0.167, 0.092], [0.165, 0.102], [0.157, 0.107], [0.147, 0.103], [0.142, 0.093], [0.139, 0.074], [0.131, 0.05], [0.11, 0.03], [0.06, 0.02], [0, 0.019]].map(([r, y]) => new THREE.Vector2(r, y));
+  const bowlG = new THREE.LatheGeometry(prof, 64);
   { const pos = bowlG.attributes.position, v = new THREE.Vector3();
     for (let i = 0; i < pos.count; i++) { v.fromBufferAttribute(pos, i); const r = Math.hypot(v.x, v.z); if (r < 1e-5) continue;
-      const th = Math.atan2(v.z, v.x), up = THREE.MathUtils.smoothstep(v.y, 0.03, 0.093);
-      const sp = Math.exp(-((th / 0.26) ** 2)), side = Math.exp(-((th / 0.55) ** 2)) * (1 - sp);
-      const nr = r * (1 - 0.1 * side * up) + 0.034 * sp * up;                  // sides drawn in, lip pushed out along the spout
-      const nth = th * (1 - 0.12 * up * Math.exp(-((th / 0.9) ** 2)));         // gather the rim toward the spout
-      const y = v.y + 0.008 * sp * up + 0.003 * Math.sin(th * 5 + 1.3) * up;   // spout lifts a little; uneven rim
+      const th = Math.atan2(v.z, v.x), up = THREE.MathUtils.smoothstep(v.y, 0.05, 0.104);
+      const sp = Math.exp(-((th / 0.2) ** 2)), side = Math.exp(-((th / 0.45) ** 2)) * (1 - sp);
+      const nr = r * (1 - 0.07 * side * up) + 0.026 * sp * up;                  // sides drawn in, lip pushed out along the spout
+      const nth = th * (1 - 0.08 * up * Math.exp(-((th / 0.9) ** 2)));         // gather the rim toward the spout
+      const y = v.y + 0.006 * sp * up + 0.0025 * Math.sin(th * 5 + 1.3) * up;   // spout lifts a little; uneven rim
       pos.setXYZ(i, Math.cos(nth) * nr, y, Math.sin(nth) * nr); }
-    bowlG.computeVertexNormals(); }
+    bowlG.computeVertexNormals();
+    const uvB = bowlG.attributes.uv, colB = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) { const inner = uvB.getY(i) > 9.5 / 15, yy = pos.getY(i);
+      const k = inner ? 0.5 + 0.5 * THREE.MathUtils.smoothstep(yy, 0.02, 0.1) : 0.82 + 0.18 * THREE.MathUtils.smoothstep(yy, 0.0, 0.05);
+      colB[i * 3] = colB[i * 3 + 1] = colB[i * 3 + 2] = k; }
+    bowlG.setAttribute('color', new THREE.BufferAttribute(colB, 3)); }
   // fine clay grain and slight tone variation (matte terracotta)
   const clayTex = cTex(256, 256, (x, W, H) => { x.fillStyle = '#ffffff'; x.fillRect(0, 0, W, H);
     for (let k = 0; k < 2600; k++) { const px = (k * 211) % W, py = (k * 389) % H, a = 0.06 + (k % 5) * 0.035; x.fillStyle = k % 3 ? `rgba(120,55,30,${a})` : `rgba(255,225,200,${a * 0.8})`; x.fillRect(px, py, 1 + (k % 2), 1 + ((k >> 1) % 2)); }
     for (let k = 0; k < 18; k++) { x.strokeStyle = 'rgba(110,50,28,0.06)'; x.lineWidth = 2; x.beginPath(); x.moveTo(0, (k * 37) % H); x.lineTo(W, ((k * 37) % H) + 6); x.stroke(); } });   // faint throwing rings
   clayTex.repeat.set(5, 2);
+  const pitTex = cTex(256, 256, (x, W, H) => { x.fillStyle = '#808080'; x.fillRect(0, 0, W, H);
+    for (let k = 0; k < 40; k++) { const g = x.createRadialGradient((k * 97) % W, (k * 53) % H, 0, (k * 97) % W, (k * 53) % H, 18 + (k % 4) * 8);
+      g.addColorStop(0, k % 2 ? 'rgba(150,150,150,0.35)' : 'rgba(100,100,100,0.35)'); g.addColorStop(1, 'rgba(128,128,128,0)'); x.fillStyle = g; x.fillRect(0, 0, W, H); }
+    for (let k = 0; k < 700; k++) { const px = Math.random() * W, py = Math.random() * H, r = 0.5 + Math.random() * 1.4; x.fillStyle = `rgba(20,20,20,${0.25 + Math.random() * 0.4})`; x.beginPath(); x.arc(px, py, r, 0, 6.29); x.fill(); } });
+  pitTex.colorSpace = THREE.NoColorSpace; pitTex.repeat.set(5, 2);
   // a thin film of translucent amber oil below the rim: the clay basin shows through it
-  const oilG = new THREE.CircleGeometry(0.118, 40); oilG.rotateX(-Math.PI / 2); oilG.translate(0, 0.063, 0);
+  const oilG = new THREE.CircleGeometry(0.134, 48); oilG.rotateX(-Math.PI / 2); oilG.translate(0, 0.064, 0);
   // a short curved cotton wick lying in the oil and along the spout, only its charred tip projecting
-  const wickCurve = new THREE.CatmullRomCurve3([new THREE.Vector3(0.03, 0.066, 0.05), new THREE.Vector3(0.1, 0.068, 0.03), new THREE.Vector3(0.158, 0.084, 0.01), new THREE.Vector3(0.19, 0.097, 0.003), WICK_TIP.clone()]);
+  const wickCurve = new THREE.CatmullRomCurve3([new THREE.Vector3(0.02, 0.066, 0.06), new THREE.Vector3(0.09, 0.067, 0.04), new THREE.Vector3(0.146, 0.075, 0.01), new THREE.Vector3(0.163, 0.095, 0.003), WICK_TIP.clone()]);
   const wickG = new THREE.TubeGeometry(wickCurve, 28, 0.0068, 7, false);
   { const uv = wickG.attributes.uv, n = uv.count, colr = new Float32Array(n * 3), tip = new Float32Array(n);
     for (let i = 0; i < n; i++) { const u = uv.getX(i), ch = THREE.MathUtils.smoothstep(u, 0.8, 0.9);
@@ -443,7 +453,7 @@ let diyas, diyaFlames, diyaOil, diyaWick;
       sh.fragmentShader = 'varying float vGlow;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance *= vGlow * ' + k.toFixed(2) + ';'); };
     m.customProgramCacheKey = () => key; return m; };
   const mk = (g, mat, order = 0) => { g.setAttribute('aGlow', new THREE.InstancedBufferAttribute(new Float32Array(DIYA_N), 1)); const im = new THREE.InstancedMesh(g, mat, DIYA_N); im.frustumCulled = false; im.castShadow = false; im.receiveShadow = true; im.renderOrder = order; groups.well.add(im); return im; };
-  diyas = mk(bowlG, glowMat('diyaBowl', { color: '#8c3c20', map: clayTex, emissive: '#ff8a3c', roughness: 0.92, envMapIntensity: 0.25 }, 0.2));
+  diyas = mk(bowlG, glowMat('diyaBowl', { color: '#6a2812', map: clayTex, bumpMap: pitTex, bumpScale: 5, vertexColors: true, emissive: '#ff8a3c', roughness: 0.7, envMapIntensity: 0.35 }, 0.06));
   for (let i = 0; i < DIYA_N; i++) diyas.setColorAt(i, new THREE.Color().setHSL(0.045 + (Math.sin(i * 7.1) * 0.5 + 0.5) * 0.02, 0.5, 0.72 + (Math.sin(i * 3.3) * 0.5 + 0.5) * 0.16));   // each lamp a slightly different firing
   diyaWick = mk(wickG, glowMat('diyaWick', { vertexColors: true, emissive: '#ff6a1a', roughness: 0.95 }, 1.4, true));
   diyaOil = mk(oilG, glowMat('diyaOil', { color: '#5a2a08', emissive: '#e8862e', roughness: 0.04, metalness: 0.0, transparent: true, opacity: 0.5, depthWrite: false, envMapIntensity: 1.0 }, 0.14), 5);
@@ -461,17 +471,17 @@ let diyas, diyaFlames, diyaOil, diyaWick;
     vertexShader: `attribute float aSeed; attribute float aLit; attribute float aEmber; uniform float uTime; uniform float uScale; varying float vF; varying float vSeed; varying float vEmber;
       void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv; vSeed = aSeed; vEmber = aEmber * (1.0 - aLit);
         vF = 0.84 + 0.09 * sin(uTime * 11.0 + aSeed * 40.0) + 0.07 * sin(uTime * 17.3 + aSeed * 13.0);           // each flame flickers on its own clock
-        gl_PointSize = uScale * max(vF * 640.0 * aLit, 70.0 * vEmber) / -mv.z; }`,
+        gl_PointSize = uScale * max(vF * 800.0 * aLit, 70.0 * vEmber) / -mv.z; }`,
     // small tapered flame: pale warm core, amber edges, a slight lean; restrained halo. An unlit wick shows only a faint ember.
     fragmentShader: `uniform float uTime; varying float vF; varying float vSeed; varying float vEmber;
-      void main(){ vec2 q0 = gl_PointCoord - 0.5, q = q0 * 1.7; q.y += 0.2;   // with the +0.1 below, the flame's base sits at the sprite centre
+      void main(){ vec2 q0 = gl_PointCoord - 0.5, q = q0 * 1.7; q.y += 0.165;   // with the +0.1 below, the flame's base sits at the sprite centre
         if (vEmber > 0.01) { float e = smoothstep(0.5, 0.0, length(q0)); gl_FragColor = vec4(vec3(1.4, 0.45, 0.12) * e * e * vEmber, 1.0); return; }
         q.x += (sin(uTime * 0.9 + vSeed * 9.0) * 0.06) * (0.5 - gl_PointCoord.y) * 0.0 + sin(uTime * 0.9 + vSeed * 9.0) * 0.05 * (0.5 + q.y);
         q.y += 0.1;
         float taper = mix(1.0, 2.8, clamp(-q.y * 2.2, 0.0, 1.0));
         float body = length(vec2(q.x * taper * 3.0, q.y * 1.6));
-        float core = smoothstep(0.3, 0.0, length(vec2(q.x * taper * 3.6, (q.y - 0.06) * 2.4))) * 1.15;
-        float flame = smoothstep(0.6, 0.12, body), halo = smoothstep(0.5, 0.0, length(q)) * 0.07;
+        float core = smoothstep(0.3, 0.0, length(vec2(q.x * taper * 3.6, (q.y - 0.06) * 2.4))) * 1.6;
+        float flame = smoothstep(0.6, 0.12, body), halo = smoothstep(0.5, 0.0, length(q)) * 0.12;
         float blueB = smoothstep(0.16, 0.0, length(vec2(q.x * 4.2, (q.y - 0.27) * 5.0)));          // faint blue where the flame meets the wick
         vec3 c = vec3(1.55, 0.6, 0.16) * flame * (1.0 - 0.6 * blueB) + vec3(1.75, 1.5, 0.95) * core + vec3(0.25, 0.45, 1.25) * blueB * 0.75 + vec3(1.2, 0.5, 0.16) * halo;
         gl_FragColor = vec4(c * vF, 1.0); }`
@@ -577,11 +587,11 @@ function stepFluid(dt) {
 /* ---------- water: two reflective pools (courtyard + arcade channel, and the stepwell) ---------- */
 const waterShader = {
   uniforms: { color: { value: null }, tDiffuse: { value: null }, textureMatrix: { value: null }, uTime: { value: 0 }, uFluid: { value: null }, uRes: { value: new THREE.Vector2(1, 1) },
-    uReflect: { value: 0.72 }, uRipple: { value: 1 }, uFluidRipple: { value: 1 }, uAlpha: { value: 0.8 }, uDiyas: { value: Array.from({ length: 46 }, () => new THREE.Vector4()) }, uDiyaOn: { value: 0 }, uCalm: { value: 0 }, uIgn: { value: new THREE.Vector4(0, 0, -100, 0) }, uPool: { value: new THREE.Vector4(-6, 6, -59.1, -43.5) }, uFresMin: { value: 0.5 }, uBasin: { value: 0 }, fogColor: { value: FOG }, fogNear: { value: 30 }, fogFar: { value: 110 } },
+    uReflect: { value: 0.72 }, uRipple: { value: 1 }, uFluidRipple: { value: 1 }, uAlpha: { value: 0.8 }, uDiyaF: { value: Array.from({ length: 46 }, () => new THREE.Vector4()) }, uDiyas: { value: Array.from({ length: 46 }, () => new THREE.Vector4()) }, uDiyaOn: { value: 0 }, uCalm: { value: 0 }, uIgn: { value: new THREE.Vector4(0, 0, -100, 0) }, uPool: { value: new THREE.Vector4(-6, 6, -59.1, -43.5) }, uFresMin: { value: 0.5 }, uBasin: { value: 0 }, fogColor: { value: FOG }, fogNear: { value: 30 }, fogFar: { value: 110 } },
   vertexShader: `uniform mat4 textureMatrix; varying vec4 vUvP; varying vec3 vW;
     void main(){ vUvP = textureMatrix * vec4(position, 1.0); vW = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: `uniform vec3 color; uniform sampler2D tDiffuse; uniform sampler2D uFluid; uniform float uTime; uniform vec2 uRes;
-    uniform float uReflect; uniform float uRipple; uniform float uFluidRipple; uniform float uAlpha; uniform vec4 uDiyas[46]; uniform float uDiyaOn; uniform float uCalm; uniform vec4 uIgn; uniform vec4 uPool; uniform float uFresMin; uniform float uBasin; uniform vec3 fogColor; uniform float fogNear; uniform float fogFar;
+    uniform float uReflect; uniform float uRipple; uniform float uFluidRipple; uniform float uAlpha; uniform vec4 uDiyas[46]; uniform vec4 uDiyaF[46]; uniform float uDiyaOn; uniform float uCalm; uniform vec4 uIgn; uniform vec4 uPool; uniform float uFresMin; uniform float uBasin; uniform vec3 fogColor; uniform float fogNear; uniform float fogFar;
     varying vec4 vUvP; varying vec3 vW;
     void main(){
       vec2 sp = gl_FragCoord.xy / uRes; vec2 fv = texture2D(uFluid, sp).xy; vec2 w = vW.xz;
@@ -591,11 +601,14 @@ const waterShader = {
                         sin(w.y * 5.7 + w.x * 2.3 - uTime * 0.47) * 0.8) * 0.0026 * uRipple;   // small, slow: reflections stay readable
       vec2 dist = mix(broad, fineR, uCalm);
       dist += fv * 0.045 * uFluidRipple;
-      float dglow = 0., cRing = 0., cWL = 0.;
+      float dglow = 0., cRing = 0., cWL = 0., cStreak = 0.;
       if (uDiyaOn > 0.5) for (int i = 0; i < 46; i++) { vec2 q = w - uDiyas[i].xz; float dd = length(q);
         if (dd < 1.6) { dglow += exp(-dd * 3.4) * uDiyas[i].w * (0.85 + 0.15 * sin(uTime * 9.0 + float(i) * 1.7));
-          cWL += exp(-pow((dd - 0.305) * 28.0, 2.0));                                                         // bright meniscus where clay meets water
-          if (dd > 0.29) dist += q / dd * sin(dd * 46.0 - uTime * 2.2 + float(i)) * exp(-(dd - 0.29) * 9.0) * 0.0016; } }   // small contact ripple
+          cWL += exp(-pow((dd - 0.275) * 28.0, 2.0));                                                         // bright meniscus where clay meets water
+          if (dd > 0.26) dist += q / dd * sin(dd * 46.0 - uTime * 2.2 + float(i)) * exp(-(dd - 0.26) * 9.0) * 0.0016; }   // small contact ripple
+        if (uDiyas[i].w > 0.01) { vec2 fq = w - uDiyaF[i].xy, vc = normalize(cameraPosition.xz - uDiyaF[i].xy);
+          float al = dot(fq, vc), pe = dot(fq, vec2(-vc.y, vc.x)) + sin(al * 22.0 - uTime * 2.0 + float(i)) * 0.012;
+          cStreak += uDiyas[i].w * exp(-pe * pe * 1400.0) * smoothstep(0.02, 0.12, al) * exp(-al * 1.4) * (0.45 + 0.55 * smoothstep(-0.3, 0.6, sin(al * 34.0 - uTime * 2.6 + float(i) * 2.0))); } }   // ripple-broken flame reflection
       float it = uTime - uIgn.z;                                     // one ripple spreads from a lamp as it catches
       if (uIgn.w > 0.5 && it > 0.0 && it < 4.0) { vec2 q = w - uIgn.xy; float dd = length(q), r = 0.2 + it * 1.1;
         cRing = exp(-pow((dd - r) * 5.0, 2.0)) * exp(-it * 1.15); dist += q / max(dd, 1e-3) * cRing * 0.02; }
@@ -605,7 +618,7 @@ const waterShader = {
       float fres = mix(uFresMin, 1.0, pow(1.0 - clamp(V.y, 0., 1.), 3.0));
       vec3 c = mix(color, refl, uReflect * fres);
       c += (length(fv) * 0.12 + max(dist.x, 0.) * 2.0) * uFluidRipple * vec3(1., .95, .85);
-      c += dglow * 0.2 * vec3(1.0, 0.6, 0.28) * uDiyaOn + cRing * 0.07 + cWL * 0.06 * uDiyaOn;
+      c += dglow * 0.2 * vec3(1.0, 0.6, 0.28) * uDiyaOn + cRing * 0.07 + cWL * 0.06 * uDiyaOn + cStreak * 0.9 * vec3(1.0, 0.72, 0.38) * uDiyaOn;
       if (uBasin > 0.5) { float ed = min(min(w.x - uPool.x, uPool.y - w.x), min(w.y - uPool.z, uPool.w - w.y)); c = mix(c, vec3(0.45, 0.68, 0.62), 0.26 * (1.0 - smoothstep(0.0, 0.9, ed))); }
       float depth = gl_FragCoord.z / gl_FragCoord.w;
       c = mix(c, fogColor, smoothstep(fogNear, fogFar, depth));
@@ -953,7 +966,7 @@ function frame() {
       const g = d.lit ? THREE.MathUtils.smoothstep(age, 0.3, 1.2) : 0;                                                          // then warmth on clay and oil
       const ember = (!d.lit && i === diyaCueIdx) ? 0.55 + 0.45 * Math.sin(t * 3.2) : 0;
       fLit.setX(i, f); fEmb.setX(i, ember); gB.setX(i, g); gO.setX(i, g); gW.setX(i, Math.max(g, ember * 0.7));
-      water2.material.uniforms.uDiyas.value[i].set(d.x, y, d.z, g);
+      water2.material.uniforms.uDiyas.value[i].set(d.x, y, d.z, g); water2.material.uniforms.uDiyaF.value[i].set(_hitW.x, _hitW.z, 0, 0);
     });
     for (const m of [diyas, diyaOil, diyaWick]) m.instanceMatrix.needsUpdate = true;
     fpos.needsUpdate = fLit.needsUpdate = fEmb.needsUpdate = gB.needsUpdate = gO.needsUpdate = gW.needsUpdate = true;
