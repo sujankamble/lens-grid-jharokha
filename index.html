@@ -406,23 +406,47 @@ const waterLowY = 0.3 - 9.5 * SW.step;
 // floating diyas: shallow terracotta bowls (solid clay floor, rounded underside, a real rim, a pinched wick spout),
 // a thin film of oil, a cotton wick, and a small tapered flame anchored to the wick tip. Each lamp has its own lit state.
 const DIYA_N = 46, diyaData = [], DIYA_S = 1.8;
-const WICK_FLAME = new THREE.Vector3(0.232, 0.205, 0);          // flame centre in bowl space (just above the wick tip)
+const WICK_TIP = new THREE.Vector3(0.212, 0.108, 0);           // charred wick tip at the spout, in bowl space
+const WICK_FLAME = new THREE.Vector3(0.214, 0.114, 0);        // flame anchor: the sprite is drawn base-down from here, on the wick tip
 let diyas, diyaFlames, diyaOil, diyaWick;
 {
-  const prof = [[0, 0], [0.06, 0.004], [0.11, 0.016], [0.15, 0.04], [0.172, 0.072], [0.176, 0.088], [0.168, 0.097], [0.156, 0.093], [0.14, 0.075], [0.1, 0.053], [0.05, 0.045], [0, 0.043]].map(([r, y]) => new THREE.Vector2(r, y));
-  const spout = new THREE.CylinderGeometry(0.026, 0.05, 0.08, 14); spout.rotateZ(-Math.PI / 2 + 0.38); spout.translate(0.19, 0.088, 0);
-  const bowlG = mergeGeometries([new THREE.LatheGeometry(prof, 28).toNonIndexed(), spout.toNonIndexed()]);
-  const oilG = new THREE.CircleGeometry(0.143, 28); oilG.rotateX(-Math.PI / 2); oilG.translate(0, 0.079, 0);
-  const wickG = new THREE.CylinderGeometry(0.009, 0.012, 0.075, 8); wickG.rotateZ(-0.55); wickG.translate(0.214, 0.122, 0);
-  // per-lamp warmth: a glow attribute scales each material's emissive (clay rim faintly, oil and wick more)
-  const glowMat = (key, params, k) => { const m = new THREE.MeshStandardMaterial(params);
-    m.onBeforeCompile = sh => { sh.vertexShader = 'attribute float aGlow; varying float vGlow;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vGlow = aGlow;');
+  // one continuous clay bowl: lathe-turned profile (rounded solid base, shallow concave interior, rim), then the rim is
+  // pinched and drawn out into a spout, so the spout grows out of the bowl itself; a slight wobble keeps the rim hand-made
+  const prof = [[0, 0], [0.06, 0.004], [0.11, 0.016], [0.15, 0.04], [0.172, 0.07], [0.177, 0.086], [0.17, 0.096], [0.157, 0.093], [0.14, 0.076], [0.1, 0.054], [0.05, 0.046], [0, 0.044]].map(([r, y]) => new THREE.Vector2(r, y));
+  const bowlG = new THREE.LatheGeometry(prof, 56);
+  { const pos = bowlG.attributes.position, v = new THREE.Vector3();
+    for (let i = 0; i < pos.count; i++) { v.fromBufferAttribute(pos, i); const r = Math.hypot(v.x, v.z); if (r < 1e-5) continue;
+      const th = Math.atan2(v.z, v.x), up = THREE.MathUtils.smoothstep(v.y, 0.03, 0.093);
+      const sp = Math.exp(-((th / 0.26) ** 2)), side = Math.exp(-((th / 0.55) ** 2)) * (1 - sp);
+      const nr = r * (1 - 0.1 * side * up) + 0.034 * sp * up;                  // sides drawn in, lip pushed out along the spout
+      const nth = th * (1 - 0.12 * up * Math.exp(-((th / 0.9) ** 2)));         // gather the rim toward the spout
+      const y = v.y + 0.008 * sp * up + 0.003 * Math.sin(th * 5 + 1.3) * up;   // spout lifts a little; uneven rim
+      pos.setXYZ(i, Math.cos(nth) * nr, y, Math.sin(nth) * nr); }
+    bowlG.computeVertexNormals(); }
+  // fine clay grain and slight tone variation (matte terracotta)
+  const clayTex = cTex(256, 256, (x, W, H) => { x.fillStyle = '#ffffff'; x.fillRect(0, 0, W, H);
+    for (let k = 0; k < 2600; k++) { const px = (k * 211) % W, py = (k * 389) % H, a = 0.06 + (k % 5) * 0.035; x.fillStyle = k % 3 ? `rgba(120,55,30,${a})` : `rgba(255,225,200,${a * 0.8})`; x.fillRect(px, py, 1 + (k % 2), 1 + ((k >> 1) % 2)); }
+    for (let k = 0; k < 18; k++) { x.strokeStyle = 'rgba(110,50,28,0.06)'; x.lineWidth = 2; x.beginPath(); x.moveTo(0, (k * 37) % H); x.lineTo(W, ((k * 37) % H) + 6); x.stroke(); } });   // faint throwing rings
+  clayTex.repeat.set(5, 2);
+  // a thin film of translucent amber oil below the rim: the clay basin shows through it
+  const oilG = new THREE.CircleGeometry(0.118, 40); oilG.rotateX(-Math.PI / 2); oilG.translate(0, 0.063, 0);
+  // a short curved cotton wick lying in the oil and along the spout, only its charred tip projecting
+  const wickCurve = new THREE.CatmullRomCurve3([new THREE.Vector3(0.03, 0.066, 0.05), new THREE.Vector3(0.1, 0.068, 0.03), new THREE.Vector3(0.158, 0.084, 0.01), new THREE.Vector3(0.19, 0.097, 0.003), WICK_TIP.clone()]);
+  const wickG = new THREE.TubeGeometry(wickCurve, 28, 0.0068, 7, false);
+  { const uv = wickG.attributes.uv, n = uv.count, colr = new Float32Array(n * 3), tip = new Float32Array(n);
+    for (let i = 0; i < n; i++) { const u = uv.getX(i), ch = THREE.MathUtils.smoothstep(u, 0.8, 0.9);
+      colr[i * 3] = 0.86 - 0.72 * ch; colr[i * 3 + 1] = 0.77 - 0.68 * ch; colr[i * 3 + 2] = 0.6 - 0.53 * ch; tip[i] = ch; }
+    wickG.setAttribute('color', new THREE.BufferAttribute(colr, 3)); wickG.setAttribute('aTip', new THREE.BufferAttribute(tip, 1)); }
+  // per-lamp warmth: a glow attribute scales each material's emissive (clay faintly, oil more, only the wick's tip)
+  const glowMat = (key, params, k, tipOnly = false) => { const m = new THREE.MeshStandardMaterial(params);
+    m.onBeforeCompile = sh => { sh.vertexShader = 'attribute float aGlow; varying float vGlow;' + (tipOnly ? ' attribute float aTip;' : '') + '\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vGlow = aGlow' + (tipOnly ? ' * aTip' : '') + ';');
       sh.fragmentShader = 'varying float vGlow;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance *= vGlow * ' + k.toFixed(2) + ';'); };
     m.customProgramCacheKey = () => key; return m; };
-  const mk = (g, mat) => { g.setAttribute('aGlow', new THREE.InstancedBufferAttribute(new Float32Array(DIYA_N), 1)); const im = new THREE.InstancedMesh(g, mat, DIYA_N); im.frustumCulled = false; im.castShadow = false; im.receiveShadow = true; groups.well.add(im); return im; };
-  diyas = mk(bowlG, glowMat('diyaBowl', { color: '#b65c37', emissive: '#ff8a3c', roughness: 0.8, envMapIntensity: 0.3 }, 0.22));
-  diyaOil = mk(oilG, glowMat('diyaOil', { color: '#3a1a07', emissive: '#e8782a', roughness: 0.12, metalness: 0.25, envMapIntensity: 0.7 }, 0.42));
-  diyaWick = mk(wickG, glowMat('diyaWick', { color: '#eee0c2', emissive: '#ff6a1a', roughness: 0.9 }, 0.7));
+  const mk = (g, mat, order = 0) => { g.setAttribute('aGlow', new THREE.InstancedBufferAttribute(new Float32Array(DIYA_N), 1)); const im = new THREE.InstancedMesh(g, mat, DIYA_N); im.frustumCulled = false; im.castShadow = false; im.receiveShadow = true; im.renderOrder = order; groups.well.add(im); return im; };
+  diyas = mk(bowlG, glowMat('diyaBowl', { color: '#8c3c20', map: clayTex, emissive: '#ff8a3c', roughness: 0.92, envMapIntensity: 0.25 }, 0.2));
+  for (let i = 0; i < DIYA_N; i++) diyas.setColorAt(i, new THREE.Color().setHSL(0.045 + (Math.sin(i * 7.1) * 0.5 + 0.5) * 0.02, 0.5, 0.72 + (Math.sin(i * 3.3) * 0.5 + 0.5) * 0.16));   // each lamp a slightly different firing
+  diyaWick = mk(wickG, glowMat('diyaWick', { vertexColors: true, emissive: '#ff6a1a', roughness: 0.95 }, 1.4, true));
+  diyaOil = mk(oilG, glowMat('diyaOil', { color: '#5a2a08', emissive: '#e8862e', roughness: 0.04, metalness: 0.0, transparent: true, opacity: 0.5, depthWrite: false, envMapIntensity: 1.0 }, 0.14), 5);
   const half = SW.half - SW.levels * SW.inset - 0.4;
   const fp = new Float32Array(DIYA_N * 3), fs = new Float32Array(DIYA_N), fl = new Float32Array(DIYA_N), fe = new Float32Array(DIYA_N);
   for (let i = 0; i < DIYA_N; i++) {
@@ -437,18 +461,19 @@ let diyas, diyaFlames, diyaOil, diyaWick;
     vertexShader: `attribute float aSeed; attribute float aLit; attribute float aEmber; uniform float uTime; uniform float uScale; varying float vF; varying float vSeed; varying float vEmber;
       void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv; vSeed = aSeed; vEmber = aEmber * (1.0 - aLit);
         vF = 0.84 + 0.09 * sin(uTime * 11.0 + aSeed * 40.0) + 0.07 * sin(uTime * 17.3 + aSeed * 13.0);           // each flame flickers on its own clock
-        gl_PointSize = uScale * max(vF * 360.0 * aLit, 80.0 * vEmber) / -mv.z; }`,
+        gl_PointSize = uScale * max(vF * 640.0 * aLit, 70.0 * vEmber) / -mv.z; }`,
     // small tapered flame: pale warm core, amber edges, a slight lean; restrained halo. An unlit wick shows only a faint ember.
     fragmentShader: `uniform float uTime; varying float vF; varying float vSeed; varying float vEmber;
-      void main(){ vec2 q = gl_PointCoord - 0.5;
-        if (vEmber > 0.01) { float e = smoothstep(0.5, 0.0, length(q)); gl_FragColor = vec4(vec3(1.4, 0.45, 0.12) * e * e * vEmber, 1.0); return; }
+      void main(){ vec2 q0 = gl_PointCoord - 0.5, q = q0 * 1.7; q.y += 0.2;   // with the +0.1 below, the flame's base sits at the sprite centre
+        if (vEmber > 0.01) { float e = smoothstep(0.5, 0.0, length(q0)); gl_FragColor = vec4(vec3(1.4, 0.45, 0.12) * e * e * vEmber, 1.0); return; }
         q.x += (sin(uTime * 0.9 + vSeed * 9.0) * 0.06) * (0.5 - gl_PointCoord.y) * 0.0 + sin(uTime * 0.9 + vSeed * 9.0) * 0.05 * (0.5 + q.y);
         q.y += 0.1;
         float taper = mix(1.0, 2.8, clamp(-q.y * 2.2, 0.0, 1.0));
         float body = length(vec2(q.x * taper * 3.0, q.y * 1.6));
-        float core = smoothstep(0.3, 0.0, length(vec2(q.x * taper * 3.6, (q.y - 0.08) * 2.4)));
+        float core = smoothstep(0.3, 0.0, length(vec2(q.x * taper * 3.6, (q.y - 0.06) * 2.4))) * 1.15;
         float flame = smoothstep(0.6, 0.12, body), halo = smoothstep(0.5, 0.0, length(q)) * 0.07;
-        vec3 c = vec3(1.55, 0.6, 0.16) * flame + vec3(1.7, 1.45, 1.05) * core + vec3(1.2, 0.5, 0.16) * halo;
+        float blueB = smoothstep(0.16, 0.0, length(vec2(q.x * 4.2, (q.y - 0.27) * 5.0)));          // faint blue where the flame meets the wick
+        vec3 c = vec3(1.55, 0.6, 0.16) * flame * (1.0 - 0.6 * blueB) + vec3(1.75, 1.5, 0.95) * core + vec3(0.25, 0.45, 1.25) * blueB * 0.75 + vec3(1.2, 0.5, 0.16) * halo;
         gl_FragColor = vec4(c * vF, 1.0); }`
   }));
   // drawn after the translucent stepwell water, otherwise the water can paint over the flames
@@ -566,9 +591,11 @@ const waterShader = {
                         sin(w.y * 5.7 + w.x * 2.3 - uTime * 0.47) * 0.8) * 0.0026 * uRipple;   // small, slow: reflections stay readable
       vec2 dist = mix(broad, fineR, uCalm);
       dist += fv * 0.045 * uFluidRipple;
-      float dglow = 0., cRing = 0.;
+      float dglow = 0., cRing = 0., cWL = 0.;
       if (uDiyaOn > 0.5) for (int i = 0; i < 46; i++) { vec2 q = w - uDiyas[i].xz; float dd = length(q);
-        if (dd < 1.6) dglow += exp(-dd * 3.4) * uDiyas[i].w * (0.85 + 0.15 * sin(uTime * 9.0 + float(i) * 1.7)); }
+        if (dd < 1.6) { dglow += exp(-dd * 3.4) * uDiyas[i].w * (0.85 + 0.15 * sin(uTime * 9.0 + float(i) * 1.7));
+          cWL += exp(-pow((dd - 0.305) * 28.0, 2.0));                                                         // bright meniscus where clay meets water
+          if (dd > 0.29) dist += q / dd * sin(dd * 46.0 - uTime * 2.2 + float(i)) * exp(-(dd - 0.29) * 9.0) * 0.0016; } }   // small contact ripple
       float it = uTime - uIgn.z;                                     // one ripple spreads from a lamp as it catches
       if (uIgn.w > 0.5 && it > 0.0 && it < 4.0) { vec2 q = w - uIgn.xy; float dd = length(q), r = 0.2 + it * 1.1;
         cRing = exp(-pow((dd - r) * 5.0, 2.0)) * exp(-it * 1.15); dist += q / max(dd, 1e-3) * cRing * 0.02; }
@@ -578,7 +605,7 @@ const waterShader = {
       float fres = mix(uFresMin, 1.0, pow(1.0 - clamp(V.y, 0., 1.), 3.0));
       vec3 c = mix(color, refl, uReflect * fres);
       c += (length(fv) * 0.12 + max(dist.x, 0.) * 2.0) * uFluidRipple * vec3(1., .95, .85);
-      c += dglow * 0.2 * vec3(1.0, 0.6, 0.28) * uDiyaOn + cRing * 0.07;
+      c += dglow * 0.2 * vec3(1.0, 0.6, 0.28) * uDiyaOn + cRing * 0.07 + cWL * 0.06 * uDiyaOn;
       if (uBasin > 0.5) { float ed = min(min(w.x - uPool.x, uPool.y - w.x), min(w.y - uPool.z, uPool.w - w.y)); c = mix(c, vec3(0.45, 0.68, 0.62), 0.26 * (1.0 - smoothstep(0.0, 0.9, ed))); }
       float depth = gl_FragCoord.z / gl_FragCoord.w;
       c = mix(c, fogColor, smoothstep(fogNear, fogFar, depth));
