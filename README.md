@@ -8,9 +8,7 @@ A real-time three.js walk through a golden-hour Indian palace, in five scroll ch
 2. **Reflecting channel:** a Mughal arcade of cusped arches whose channel runs through a tall scalloped entrance arch into the baori
 3. **Baori:** one continuous 3D water court: arcades with stepped arch orders, aligned piers with plinths and capitals, bracketed cornices, carved spandrels and low jali; a square roof bay receding through a faceted octagon to a moulded circular oculus with birds overhead; a layered multifoil arch in the foreground; a recessed pool with coping, flanking stairs and a raised rear gallery with paired stairs, all paved in rose sandstone. The reveal camera (wide lens, eye height and gaze solved against the reference painting) reproduces its composition
 4. **Stepwell descent:** down the same shaft to the pool seen at the reveal, with the galleries mirrored in the water
-5. **Diyas at dusk:** floating lamps on the stepwell water, each with its own ripple rings and warm glow
-
-**Illustrated look:** thin terracotta linework is drawn on every real edge from the scene's depth, so the architecture reads as one hand-drawn set.
+5. **Diyas at dusk:** solid terracotta lamps with oil, cotton wicks and flames on the wick tips drift on a calm pool. About a dozen wait unlit: bring the cursor's flame to one, tap it on touch, or use the **Light a diya** button (keyboard). The wick catches, warmth spreads to the clay and oil, and one small ripple crosses the reflections.
 
 **Cursor effects:** the cursor moves the sun (jali shadows slide), carries a diya flame, scatters marigold petals that ripple the water, and stirs a GPU fluid simulation. A lens pass adds barrel distortion, colour split, vignette and grain.
 

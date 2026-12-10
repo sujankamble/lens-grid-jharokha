@@ -59,7 +59,7 @@ nav a[aria-current]{font-family:"Instrument Serif",serif;font-style:italic;font-
 #rail button i{width:8px;height:8px;border-radius:50%;border:1.5px solid var(--white);transition:background .4s,transform .4s var(--ease)}
 #rail button[aria-current=true] i{background:var(--white);transform:scale(1.3)}
 #rail button span{opacity:0;transition:opacity .4s}
-#rail button:hover span,#rail button[aria-current=true] span{opacity:1}
+#rail button:hover span,#rail button:focus-visible span,#rail button[aria-current=true] span{opacity:1}
 #rail button:focus-visible i{outline:2px solid var(--white);outline-offset:3px}
 
 #menu{position:fixed;top:12px;right:12px;width:min(420px,calc(100vw - 24px));padding:90px 34px 30px;border-radius:22px;background:var(--white);z-index:4;transform:translateY(-12px) scale(.96);transform-origin:top right;opacity:0;visibility:hidden;transition:opacity .5s var(--ease),transform .6s var(--ease),visibility 0s .6s}
@@ -88,7 +88,10 @@ nav a[aria-current]{font-family:"Instrument Serif",serif;font-style:italic;font-
 
 .lil-gui.root{position:fixed;bottom:84px;right:max(2.4vw,16px);z-index:6;--width:260px;--font-family:"Inter Tight",system-ui,sans-serif;--font-size:12px;--input-font-size:12px}
 @media (max-width:700px){nav a{display:none}.bar{grid-template-columns:auto 1fr auto}.pill{height:44px;padding:0 18px}#rail{display:none}#chap{bottom:84px}#chap span{display:none}.lil-gui.root{left:16px;right:16px;--width:auto;max-height:45vh;overflow:auto}}
-@media (prefers-reduced-motion:reduce){.bars i{animation:none;height:6px}}
+#diyaCue{position:fixed;left:50%;bottom:112px;transform:translate(-50%,8px);z-index:6;opacity:0;pointer-events:none;transition:opacity .6s,transform .6s var(--ease);background:rgba(90,35,22,.28);backdrop-filter:blur(6px)}
+#diyaCue.on{opacity:1;pointer-events:auto;transform:translate(-50%,0)}
+@media (max-width:700px){#diyaCue{bottom:150px}}
+@media (prefers-reduced-motion:reduce){.bars i{animation:none;height:6px}#diyaCue{transition:none}}
 </style>
 </head>
 <body>
@@ -114,6 +117,7 @@ nav a[aria-current]{font-family:"Instrument Serif",serif;font-style:italic;font-
 
 <a id="cta" href="work.html" data-hot>View our work <svg class="arw" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2l8 8M10 3.5V10H3.5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></a>
 
+<button type="button" id="diyaCue" class="pill" data-hot>Light a diya</button>
 <div id="chap" aria-live="polite"><div class="in"><small id="chapN">01 · Courtyard</small><b id="chapT">Jharokha</b><span id="chapD">Carved balconies with jali screens. Move the cursor to move the sun.</span></div></div>
 <nav id="rail" aria-label="Chapters"></nav>
 
@@ -156,8 +160,8 @@ const fine = matchMedia('(hover:hover) and (pointer:fine)').matches;
 
 const P = {
   lens: true, bendAmount: -0.15, maxDistort: 0.4, vignette: 0.06, grain: 0.055, exposure: 1.0,
-  reflect: 0.72, ripple: 1, fluidRipple: 1, smear: 0.003,
-  sunFollow: 1, sun: 3.2, jaliShadows: true, petals: 1, diya: true,
+  reflect: 0.72, ripple: reduce ? 0.2 : 1, fluidRipple: reduce ? 0 : 1, smear: reduce ? 0 : 0.003,
+  sunFollow: 1, sun: 3.2, jaliShadows: true, petals: reduce ? 0 : 1, diya: true,
   tilt: 1, drift: reduce ? 0 : 1, stretch: true
 };
 
@@ -399,36 +403,68 @@ const waterLowY = 0.3 - 9.5 * SW.step;
   const fall = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 8.6), new THREE.MeshStandardMaterial({ color: '#8fc9bf', roughness: 0.1, metalness: 0.2, transparent: true, opacity: 0.55, envMapIntensity: 0.9 }));
   fall.position.set(0, -3.95, -42.36); G.add(fall);
 }
-// floating diyas
-const DIYA_N = 46, diyaData = [];
-let diyas, diyaFlames;
+// floating diyas: shallow terracotta bowls (solid clay floor, rounded underside, a real rim, a pinched wick spout),
+// a thin film of oil, a cotton wick, and a small tapered flame anchored to the wick tip. Each lamp has its own lit state.
+const DIYA_N = 46, diyaData = [], DIYA_S = 1.8;
+const WICK_FLAME = new THREE.Vector3(0.232, 0.205, 0);          // flame centre in bowl space (just above the wick tip)
+let diyas, diyaFlames, diyaOil, diyaWick;
 {
-  const bowl = new THREE.LatheGeometry([new THREE.Vector2(0, 0), new THREE.Vector2(0.12, 0.01), new THREE.Vector2(0.17, 0.07), new THREE.Vector2(0.15, 0.08), new THREE.Vector2(0.1, 0.03)], 14);
-  diyas = new THREE.InstancedMesh(bowl, new THREE.MeshStandardMaterial({ color: '#c46a40', emissive: '#4a1806', roughness: 0.75, envMapIntensity: 0.3 }), DIYA_N);
-  // the instances move every frame, so the bounding sphere computed at the origin would cull every bowl
-  diyas.frustumCulled = false;
+  const prof = [[0, 0], [0.06, 0.004], [0.11, 0.016], [0.15, 0.04], [0.172, 0.072], [0.176, 0.088], [0.168, 0.097], [0.156, 0.093], [0.14, 0.075], [0.1, 0.053], [0.05, 0.045], [0, 0.043]].map(([r, y]) => new THREE.Vector2(r, y));
+  const spout = new THREE.CylinderGeometry(0.026, 0.05, 0.08, 14); spout.rotateZ(-Math.PI / 2 + 0.38); spout.translate(0.19, 0.088, 0);
+  const bowlG = mergeGeometries([new THREE.LatheGeometry(prof, 28).toNonIndexed(), spout.toNonIndexed()]);
+  const oilG = new THREE.CircleGeometry(0.143, 28); oilG.rotateX(-Math.PI / 2); oilG.translate(0, 0.079, 0);
+  const wickG = new THREE.CylinderGeometry(0.009, 0.012, 0.075, 8); wickG.rotateZ(-0.55); wickG.translate(0.214, 0.122, 0);
+  // per-lamp warmth: a glow attribute scales each material's emissive (clay rim faintly, oil and wick more)
+  const glowMat = (key, params, k) => { const m = new THREE.MeshStandardMaterial(params);
+    m.onBeforeCompile = sh => { sh.vertexShader = 'attribute float aGlow; varying float vGlow;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vGlow = aGlow;');
+      sh.fragmentShader = 'varying float vGlow;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance *= vGlow * ' + k.toFixed(2) + ';'); };
+    m.customProgramCacheKey = () => key; return m; };
+  const mk = (g, mat) => { g.setAttribute('aGlow', new THREE.InstancedBufferAttribute(new Float32Array(DIYA_N), 1)); const im = new THREE.InstancedMesh(g, mat, DIYA_N); im.frustumCulled = false; im.castShadow = false; im.receiveShadow = true; groups.well.add(im); return im; };
+  diyas = mk(bowlG, glowMat('diyaBowl', { color: '#b65c37', emissive: '#ff8a3c', roughness: 0.8, envMapIntensity: 0.3 }, 0.22));
+  diyaOil = mk(oilG, glowMat('diyaOil', { color: '#3a1a07', emissive: '#e8782a', roughness: 0.12, metalness: 0.25, envMapIntensity: 0.7 }, 0.42));
+  diyaWick = mk(wickG, glowMat('diyaWick', { color: '#eee0c2', emissive: '#ff6a1a', roughness: 0.9 }, 0.7));
   const half = SW.half - SW.levels * SW.inset - 0.4;
-  const fp = new Float32Array(DIYA_N * 3), fs = new Float32Array(DIYA_N);
-  for (let i = 0; i < DIYA_N; i++) { diyaData.push({ x: (Math.random() * 2 - 1) * half, z: SW.z + (Math.random() * 2 - 1) * half, ph: Math.random() * 6.28, vx: (Math.random() - 0.5) * 0.05, vz: (Math.random() - 0.5) * 0.05 }); fs[i] = Math.random(); }
-  groups.well.add(diyas);
+  const fp = new Float32Array(DIYA_N * 3), fs = new Float32Array(DIYA_N), fl = new Float32Array(DIYA_N), fe = new Float32Array(DIYA_N);
+  for (let i = 0; i < DIYA_N; i++) {
+    const lit = i % 4 !== 0;   // about a dozen lamps wait to be lit
+    diyaData.push({ x: (Math.random() * 2 - 1) * half, z: SW.z + (Math.random() * 2 - 1) * half, ph: Math.random() * 6.28, vx: (Math.random() - 0.5) * 0.05, vz: (Math.random() - 0.5) * 0.05, lit, t0: -100 });
+    fs[i] = Math.random();
+  }
   const fg = new THREE.BufferGeometry(); fg.setAttribute('position', new THREE.BufferAttribute(fp, 3)); fg.setAttribute('aSeed', new THREE.BufferAttribute(fs, 1));
+  fg.setAttribute('aLit', new THREE.BufferAttribute(fl, 1)); fg.setAttribute('aEmber', new THREE.BufferAttribute(fe, 1));
   diyaFlames = new THREE.Points(fg, new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uTime: { value: 0 }, uScale: { value: 1 } },
-    vertexShader: `attribute float aSeed; uniform float uTime; uniform float uScale; varying float vF;
-      void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv;
-        vF = 0.8 + 0.2 * sin(uTime * 12.0 + aSeed * 40.0); gl_PointSize = uScale * vF * 380.0 / -mv.z; }`,
-    // teardrop flame: white-gold core, orange body, soft halo
-    fragmentShader: `varying float vF; void main(){ vec2 q = gl_PointCoord - 0.5; q.y += 0.08;
-      float taper = mix(1.0, 2.4, clamp(-q.y * 2.2, 0.0, 1.0));            // narrower toward the tip (top)
-      float body = length(vec2(q.x * taper * 2.6, q.y * 1.5));
-      float core = smoothstep(0.32, 0.0, length(vec2(q.x * taper * 3.2, (q.y - 0.06) * 2.2)));
-      float flame = smoothstep(0.62, 0.15, body), halo = smoothstep(0.5, 0.0, length(q)) * 0.22;
-      vec3 c = vec3(1.9, 0.62, 0.16) * flame + vec3(2.2, 1.7, 0.95) * core + vec3(1.4, 0.55, 0.18) * halo;
-      gl_FragColor = vec4(c * vF, 1.0); }`
+    vertexShader: `attribute float aSeed; attribute float aLit; attribute float aEmber; uniform float uTime; uniform float uScale; varying float vF; varying float vSeed; varying float vEmber;
+      void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv; vSeed = aSeed; vEmber = aEmber * (1.0 - aLit);
+        vF = 0.84 + 0.09 * sin(uTime * 11.0 + aSeed * 40.0) + 0.07 * sin(uTime * 17.3 + aSeed * 13.0);           // each flame flickers on its own clock
+        gl_PointSize = uScale * max(vF * 360.0 * aLit, 80.0 * vEmber) / -mv.z; }`,
+    // small tapered flame: pale warm core, amber edges, a slight lean; restrained halo. An unlit wick shows only a faint ember.
+    fragmentShader: `uniform float uTime; varying float vF; varying float vSeed; varying float vEmber;
+      void main(){ vec2 q = gl_PointCoord - 0.5;
+        if (vEmber > 0.01) { float e = smoothstep(0.5, 0.0, length(q)); gl_FragColor = vec4(vec3(1.4, 0.45, 0.12) * e * e * vEmber, 1.0); return; }
+        q.x += (sin(uTime * 0.9 + vSeed * 9.0) * 0.06) * (0.5 - gl_PointCoord.y) * 0.0 + sin(uTime * 0.9 + vSeed * 9.0) * 0.05 * (0.5 + q.y);
+        q.y += 0.1;
+        float taper = mix(1.0, 2.8, clamp(-q.y * 2.2, 0.0, 1.0));
+        float body = length(vec2(q.x * taper * 3.0, q.y * 1.6));
+        float core = smoothstep(0.3, 0.0, length(vec2(q.x * taper * 3.6, (q.y - 0.08) * 2.4)));
+        float flame = smoothstep(0.6, 0.12, body), halo = smoothstep(0.5, 0.0, length(q)) * 0.07;
+        vec3 c = vec3(1.55, 0.6, 0.16) * flame + vec3(1.7, 1.45, 1.05) * core + vec3(1.2, 0.5, 0.16) * halo;
+        gl_FragColor = vec4(c * vF, 1.0); }`
   }));
   // drawn after the translucent stepwell water, otherwise the water can paint over the flames
   diyaFlames.frustumCulled = false; diyaFlames.renderOrder = 20; groups.well.add(diyaFlames);
 }
+// light one lamp: the wick catches, the flame settles, warmth reaches the clay and oil, one small ripple spreads
+let diyaCueIdx = -1;
+function igniteDiya(i, t) {
+  const d = diyaData[i]; if (!d || d.lit) return false;
+  d.lit = true; d.t0 = t;
+  water2.material.uniforms.uIgn.value.set(d.x, d.z, t, reduce ? 0 : 1);
+  return true;
+}
+function nearestUnlit(x, z, maxD) { let best = -1, bd = maxD * maxD; diyaData.forEach((d, i) => { if (d.lit) return; const dd = (d.x - x) ** 2 + (d.z - z) ** 2; if (dd < bd) { bd = dd; best = i; } }); return best; }
+const _plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -(waterLowY + 0.08)), _hitW = new THREE.Vector3();
+function waterPointFromNdc(x, y, out) { const rc = new THREE.Raycaster(); rc.setFromCamera(new THREE.Vector2(x, y), camera); return rc.ray.intersectPlane(_plane, out); }
 const diyaLights = [0, 1, 2].map(i => { const l = new THREE.PointLight('#ffaa55', 0, 9, 2); l.position.set((i - 1) * 3, waterLowY + 0.6, SW.z + (i - 1) * 2); groups.well.add(l); return l; });
 
 /* ---------- sky ---------- */
@@ -516,28 +552,34 @@ function stepFluid(dt) {
 /* ---------- water: two reflective pools (courtyard + arcade channel, and the stepwell) ---------- */
 const waterShader = {
   uniforms: { color: { value: null }, tDiffuse: { value: null }, textureMatrix: { value: null }, uTime: { value: 0 }, uFluid: { value: null }, uRes: { value: new THREE.Vector2(1, 1) },
-    uReflect: { value: 0.72 }, uRipple: { value: 1 }, uFluidRipple: { value: 1 }, uAlpha: { value: 0.8 }, uDiyas: { value: Array.from({ length: 46 }, () => new THREE.Vector4()) }, uDiyaOn: { value: 0 }, fogColor: { value: FOG }, fogNear: { value: 30 }, fogFar: { value: 110 } },
+    uReflect: { value: 0.72 }, uRipple: { value: 1 }, uFluidRipple: { value: 1 }, uAlpha: { value: 0.8 }, uDiyas: { value: Array.from({ length: 46 }, () => new THREE.Vector4()) }, uDiyaOn: { value: 0 }, uCalm: { value: 0 }, uIgn: { value: new THREE.Vector4(0, 0, -100, 0) }, uPool: { value: new THREE.Vector4(-6, 6, -59.1, -43.5) }, uFresMin: { value: 0.5 }, uBasin: { value: 0 }, fogColor: { value: FOG }, fogNear: { value: 30 }, fogFar: { value: 110 } },
   vertexShader: `uniform mat4 textureMatrix; varying vec4 vUvP; varying vec3 vW;
     void main(){ vUvP = textureMatrix * vec4(position, 1.0); vW = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: `uniform vec3 color; uniform sampler2D tDiffuse; uniform sampler2D uFluid; uniform float uTime; uniform vec2 uRes;
-    uniform float uReflect; uniform float uRipple; uniform float uFluidRipple; uniform float uAlpha; uniform vec4 uDiyas[46]; uniform float uDiyaOn; uniform vec3 fogColor; uniform float fogNear; uniform float fogFar;
+    uniform float uReflect; uniform float uRipple; uniform float uFluidRipple; uniform float uAlpha; uniform vec4 uDiyas[46]; uniform float uDiyaOn; uniform float uCalm; uniform vec4 uIgn; uniform vec4 uPool; uniform float uFresMin; uniform float uBasin; uniform vec3 fogColor; uniform float fogNear; uniform float fogFar;
     varying vec4 vUvP; varying vec3 vW;
     void main(){
       vec2 sp = gl_FragCoord.xy / uRes; vec2 fv = texture2D(uFluid, sp).xy; vec2 w = vW.xz;
-      vec2 dist = vec2(sin(w.y * 3.1 - uTime * 1.2 + sin(w.x * 1.3) * 1.5) * 0.6 + sin(w.y * 7.3 + w.x * 0.8 - uTime * 1.9) * 0.25,
+      vec2 broad = vec2(sin(w.y * 3.1 - uTime * 1.2 + sin(w.x * 1.3) * 1.5) * 0.6 + sin(w.y * 7.3 + w.x * 0.8 - uTime * 1.9) * 0.25,
                        sin(w.y * 2.2 + uTime * 0.8 + w.x * 0.4) * 0.35) * 0.01 * uRipple;
+      vec2 fineR = vec2(sin(w.x * 5.3 + w.y * 1.7 - uTime * 0.55) + sin(w.y * 6.1 - w.x * 1.2 + uTime * 0.4) * 0.6,
+                        sin(w.y * 5.7 + w.x * 2.3 - uTime * 0.47) * 0.8) * 0.0026 * uRipple;   // small, slow: reflections stay readable
+      vec2 dist = mix(broad, fineR, uCalm);
       dist += fv * 0.045 * uFluidRipple;
-      float dglow = 0.;
+      float dglow = 0., cRing = 0.;
       if (uDiyaOn > 0.5) for (int i = 0; i < 46; i++) { vec2 q = w - uDiyas[i].xz; float dd = length(q);
-        if (dd < 2.4) { float ring = sin(dd * 15.0 - uTime * 3.2 + uDiyas[i].w) * exp(-dd * 1.7) * smoothstep(0.2, 0.36, dd);
-          dist += q / max(dd, 1e-3) * ring * 0.006; dglow += exp(-dd * 3.2) * (0.8 + 0.2 * sin(uTime * 11.0 + uDiyas[i].w)); } }
+        if (dd < 1.6) dglow += exp(-dd * 3.4) * uDiyas[i].w * (0.85 + 0.15 * sin(uTime * 9.0 + float(i) * 1.7)); }
+      float it = uTime - uIgn.z;                                     // one ripple spreads from a lamp as it catches
+      if (uIgn.w > 0.5 && it > 0.0 && it < 4.0) { vec2 q = w - uIgn.xy; float dd = length(q), r = 0.2 + it * 1.1;
+        cRing = exp(-pow((dd - r) * 5.0, 2.0)) * exp(-it * 1.15); dist += q / max(dd, 1e-3) * cRing * 0.02; }
       vec4 uvp = vUvP; uvp.xy += dist * uvp.w;
       vec3 refl = texture2DProj(tDiffuse, uvp).rgb;
       vec3 V = normalize(cameraPosition - vW);
-      float fres = mix(0.5, 1.0, pow(1.0 - clamp(V.y, 0., 1.), 3.0));
+      float fres = mix(uFresMin, 1.0, pow(1.0 - clamp(V.y, 0., 1.), 3.0));
       vec3 c = mix(color, refl, uReflect * fres);
       c += (length(fv) * 0.12 + max(dist.x, 0.) * 2.0) * uFluidRipple * vec3(1., .95, .85);
-      c += dglow * 0.2 * vec3(1.0, 0.6, 0.28) * uDiyaOn;
+      c += dglow * 0.2 * vec3(1.0, 0.6, 0.28) * uDiyaOn + cRing * 0.07;
+      if (uBasin > 0.5) { float ed = min(min(w.x - uPool.x, uPool.y - w.x), min(w.y - uPool.z, uPool.w - w.y)); c = mix(c, vec3(0.45, 0.68, 0.62), 0.26 * (1.0 - smoothstep(0.0, 0.9, ed))); }
       float depth = gl_FragCoord.z / gl_FragCoord.w;
       c = mix(c, fogColor, smoothstep(fogNear, fogFar, depth));
       gl_FragColor = vec4(c, mix(uAlpha, 1.0, fres * fres));
@@ -546,7 +588,8 @@ const waterShader = {
 const makeWater = (w, d, color, alpha, res = 512) => { const r = new Reflector(new THREE.PlaneGeometry(w, d), { textureWidth: res, textureHeight: res, clipBias: 0.003, color: new THREE.Color(color), shader: waterShader }); r.material.transparent = true; r.material.uniforms.uAlpha.value = alpha; r.rotation.x = -Math.PI / 2; scene.add(r); return r; };
 const water1 = makeWater(21, 53, '#cf9c8c', 0.72); water1.position.set(0, 0, -12.5);
 const wHalf = (SW.half - SW.levels * SW.inset) * 2 + 0.4;
-const water2 = makeWater(12, 15.6, '#4f9a8a', 0.9, 1024); water2.material.uniforms.uDiyaOn.value = 1; water2.position.set(0, waterLowY, -51.3);
+const water2 = makeWater(12, 15.6, '#4f9a8a', 0.9, fine ? 1024 : 512);   // lighter reflection on touch devices
+Object.assign(water2.material.uniforms, {}); { const u = water2.material.uniforms; u.uDiyaOn.value = 1; u.uCalm.value = 1; u.uFresMin.value = 0.62; u.uBasin.value = 1; } water2.position.set(0, waterLowY, -51.3);
 // never render one pool's reflection while the other is rendering (avoids recursion)
 for (const [a, b] of [[water1, water2], [water2, water1]]) { const ob = a.onBeforeRender; a.onBeforeRender = function (...args) { const v = b.visible; b.visible = false; ob.apply(this, args); b.visible = v; }; }
 const waters = [water1, water2];
@@ -584,7 +627,7 @@ function drawText() {
 const post = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
   uniforms: { tDiffuse: { value: rt.texture }, u_time: { value: 0 }, u_maxDistort: { value: 0.4 }, u_bendAmount: { value: -0.15 }, u_vignetteStrength: { value: 0.06 },
     u_grain: { value: 0.055 }, u_exposure: { value: 1 }, u_fluid: { value: null }, u_smear: { value: 0.003 }, u_fade: { value: 0 }, u_fadeColor: { value: new THREE.Color('#f2d2bd') },
-    u_depth: { value: rt.depthTexture }, u_nf: { value: new THREE.Vector2(0.1, 500) }, u_texel: { value: new THREE.Vector2(1, 1) }, u_ink: { value: 1 }, u_inkColor: { value: new THREE.Color('#5c2416') } },
+    u_depth: { value: rt.depthTexture }, u_nf: { value: new THREE.Vector2(0.1, 500) }, u_texel: { value: new THREE.Vector2(1, 1) }, u_ink: { value: 0 }, u_inkColor: { value: new THREE.Color('#5c2416') } },   // outline pass off: definition comes from light and joints
   vertexShader: fsVert,
   fragmentShader: `precision highp float;
     uniform sampler2D tDiffuse; uniform float u_time; uniform float u_maxDistort; uniform float u_bendAmount; uniform float u_vignetteStrength; uniform float u_grain;
@@ -642,6 +685,15 @@ const CHAPTERS = [
 const chapterAt = p => { let i = 0; for (let k = 0; k < CHAPTERS.length; k++) if (p >= CHAPTERS[k].t - 0.04) i = k; return i; };
 const rail = $('#rail');
 rail.innerHTML = CHAPTERS.map((c, i) => `<button type="button" data-i="${i}" aria-label="Go to ${c.title}" data-hot><span>${c.title}</span><i></i></button>`).join('');
+const diyaCue = $('#diyaCue');
+diyaCue.textContent = fine ? 'Light a diya, or bring your flame to one' : 'Tap a diya to light it';
+diyaCue.addEventListener('click', () => { const t = clock.elapsedTime; const i = diyaCueIdx >= 0 ? diyaCueIdx : diyaData.findIndex(d => !d.lit); igniteDiya(i, t); });
+{ let px = 0, py = 0, pt = 0;
+  renderer.domElement.addEventListener('pointerdown', e => { px = e.clientX; py = e.clientY; pt = performance.now(); });
+  renderer.domElement.addEventListener('pointerup', e => {
+    if (!entered || !groups.well.visible || Math.hypot(e.clientX - px, e.clientY - py) > 12 || performance.now() - pt > 500) return;
+    if (waterPointFromNdc(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1, _hitW)) { const j = nearestUnlit(_hitW.x, _hitW.z, fine ? 0.6 : 0.9); if (j >= 0) igniteDiya(j, clock.elapsedTime); }
+  }); }
 rail.addEventListener('click', e => { const b = e.target.closest('button'); if (b && entered) progT = CHAPTERS[+b.dataset.i].t + (+b.dataset.i ? 0.03 : 0); });
 let shownChap = -1;
 function setChapter(i) {
@@ -850,19 +902,44 @@ function frame() {
   for (let i = 0; i < hoverArr.length; i++) hoverArr[i] += ((i === hovered ? 1 : 0) - hoverArr[i]) * k(i === hovered ? 0.12 : 0.04);
   curtain.geometry.attributes.aHover.needsUpdate = true; winGlow.geometry.attributes.aHover.needsUpdate = true;
 
-  // diyas bob on the stepwell water
+  // diyas: drift without touching, bob gently, flames ride their wicks; lamps light one by one
   if (groups.well.visible) {
-    const fpos = diyaFlames.geometry.attributes.position, half = SW.half - SW.levels * SW.inset - 0.4;
+    const fpos = diyaFlames.geometry.attributes.position, fLit = diyaFlames.geometry.attributes.aLit, fEmb = diyaFlames.geometry.attributes.aEmber;
+    const gB = diyas.geometry.attributes.aGlow, gO = diyaOil.geometry.attributes.aGlow, gW = diyaWick.geometry.attributes.aGlow;
+    const half = SW.half - SW.levels * SW.inset - 0.4, R = 0.74;
+    for (let a = 0; a < DIYA_N; a++) for (let b = a + 1; b < DIYA_N; b++) {   // keep a lamp's width between bowls
+      const A = diyaData[a], B = diyaData[b], dx = B.x - A.x, dz = B.z - A.z, d2 = dx * dx + dz * dz;
+      if (d2 < R * R && d2 > 1e-6) { const d = Math.sqrt(d2), push = (R - d) * 0.5, ux = dx / d, uz = dz / d; A.x -= ux * push; A.z -= uz * push; B.x += ux * push; B.z += uz * push;
+        const va = A.vx * ux + A.vz * uz, vb = B.vx * ux + B.vz * uz; if (va - vb > 0) { A.vx += (vb - va) * ux; A.vz += (vb - va) * uz; B.vx += (va - vb) * ux; B.vz += (va - vb) * uz; } }
+    }
+    const ws = reduce ? 0.3 : 1;
     diyaData.forEach((d, i) => {
-      d.x += d.vx * dt; d.z += d.vz * dt; if (Math.abs(d.x) > half) d.vx *= -1; if (Math.abs(d.z - SW.z) > half) d.vz *= -1;
-      const y = waterLowY + 0.01 + Math.sin(t * 1.3 + d.ph) * 0.02;
-      pDummy.position.set(d.x, y, d.z); pDummy.rotation.set(Math.sin(t + d.ph) * 0.06, d.ph, Math.cos(t * 1.1 + d.ph) * 0.06); pDummy.scale.setScalar(1.8); pDummy.updateMatrix(); diyas.setMatrixAt(i, pDummy.matrix);
-      fpos.setXYZ(i, d.x, y + 0.26, d.z); water2.material.uniforms.uDiyas.value[i].set(d.x, y, d.z, d.ph * 7.0);
+      d.x += d.vx * dt * ws; d.z += d.vz * dt * ws;
+      if (Math.abs(d.x) > half) { d.vx = -Math.sign(d.x) * Math.abs(d.vx); d.x = Math.sign(d.x) * half; }
+      if (Math.abs(d.z - SW.z) > half) { d.vz = -Math.sign(d.z - SW.z) * Math.abs(d.vz); d.z = SW.z + Math.sign(d.z - SW.z) * half; }
+      const y = waterLowY - 0.055 + Math.sin(t * 1.1 + d.ph) * 0.012 * ws;
+      pDummy.position.set(d.x, y, d.z); pDummy.rotation.set(Math.sin(t * 0.8 + d.ph) * 0.035 * ws, d.ph, Math.cos(t * 0.9 + d.ph) * 0.035 * ws); pDummy.scale.setScalar(DIYA_S); pDummy.updateMatrix();
+      diyas.setMatrixAt(i, pDummy.matrix); diyaOil.setMatrixAt(i, pDummy.matrix); diyaWick.setMatrixAt(i, pDummy.matrix);
+      _hitW.copy(WICK_FLAME).applyMatrix4(pDummy.matrix); fpos.setXYZ(i, _hitW.x, _hitW.y, _hitW.z);
+      const age = t - d.t0;
+      const f = d.lit ? THREE.MathUtils.smoothstep(age, 0.0, 0.55) * (1 + 0.3 * Math.exp(-age * 3) * Math.sin(age * 28)) : 0;   // catch, overshoot, settle
+      const g = d.lit ? THREE.MathUtils.smoothstep(age, 0.3, 1.2) : 0;                                                          // then warmth on clay and oil
+      const ember = (!d.lit && i === diyaCueIdx) ? 0.55 + 0.45 * Math.sin(t * 3.2) : 0;
+      fLit.setX(i, f); fEmb.setX(i, ember); gB.setX(i, g); gO.setX(i, g); gW.setX(i, Math.max(g, ember * 0.7));
+      water2.material.uniforms.uDiyas.value[i].set(d.x, y, d.z, g);
     });
-    diyas.instanceMatrix.needsUpdate = true; fpos.needsUpdate = true;
+    for (const m of [diyas, diyaOil, diyaWick]) m.instanceMatrix.needsUpdate = true;
+    fpos.needsUpdate = fLit.needsUpdate = fEmb.needsUpdate = gB.needsUpdate = gO.needsUpdate = gW.needsUpdate = true;
     const glow = THREE.MathUtils.smoothstep(p, 0.7, 0.95);
     diyaLights.forEach((l, i) => { l.intensity = glow * 14 * (0.9 + 0.1 * Math.sin(t * 13 + i * 2)); });
+    // the cue: one nearby unlit lamp, where the camera is looking
+    diyaCueIdx = -1;
+    if (ci >= 3 && waterPointFromNdc(0, -0.25, _hitW)) diyaCueIdx = nearestUnlit(_hitW.x, _hitW.z, 99);
+    // desktop: the cursor's flame lights a lamp it reaches
+    if (fine && ci >= 3 && entered && waterPointFromNdc(mouse.x, mouse.y, _hitW)) { const j = nearestUnlit(_hitW.x, _hitW.z, 0.45); if (j >= 0) igniteDiya(j, t); }
   }
+  diyaCue.classList.toggle('on', entered && ci === CHAPTERS.length - 1 && diyaData.some(d => !d.lit));
+
 
   // headline + CTA only in the courtyard
   const tv = entered && !leaving ? THREE.MathUtils.clamp(1 - prog * 9, 0, 1) : 0;
@@ -873,6 +950,7 @@ function frame() {
   // fluid + water uniforms
   stepFluid(dt);
   for (const w of waters) { const u = w.material.uniforms; u.uTime.value = t; u.uFluid.value = vel[0].texture; u.uReflect.value = P.reflect; u.uRipple.value = P.ripple; u.uFluidRipple.value = P.fluidRipple; }
+  water2.material.uniforms.uReflect.value = Math.min(1, P.reflect * 1.2); water2.material.uniforms.uFluidRipple.value = P.fluidRipple * 0.35;
   textMat.uniforms.uFluid.value = vel[0].texture;
 
   renderer.setRenderTarget(rt); renderer.render(scene, camera);
@@ -975,7 +1053,7 @@ async function setupProjection(slot, name, at, fovAdd = 8, CW = 1344, CH = 752) 
   renderer.setRenderTarget(drt); renderer.render(scene, pc); renderer.setRenderTarget(null);
   [dust, petals, flame].forEach(o => { o.visible = true; });
   S.depth.value = drt.depthTexture; S.on.value = 1;
-  const skip = new Set([petals, diyas]);
+  const skip = new Set([petals, diyas, diyaOil, diyaWick]);
   scene.traverse(o => { if (!o.isMesh || skip.has(o) || o.parent === groups.facade) return; const ms = Array.isArray(o.material) ? o.material : [o.material];
     ms.forEach(m => { if (m.isMeshStandardMaterial) patchStandard(m); else if (m.uniforms === skyU) patchSky(m); }); });
 }
@@ -1026,8 +1104,8 @@ function updateBirds(t) { baoriBirds.forEach((b, i) => { const a = t * (0.18 + i
     for (let k = 0; k < 16; k++) { const cx = 16 + k * 32; x.beginPath(); x.moveTo(cx, 12); x.lineTo(cx + 12, H / 2); x.lineTo(cx, H - 12); x.lineTo(cx - 12, H / 2); x.closePath(); x.strokeStyle = BAO.lime; x.lineWidth = 2.5; x.stroke();
       x.beginPath(); x.arc(cx + 16, H / 2, 3, 0, 7); x.fillStyle = BAO.lime; x.fill(); } });
   const geoMat = new THREE.MeshStandardMaterial({ map: geoBand, roughness: 0.85, envMapIntensity: 0.3 });
-  const jaliTex2 = cTex(128, 128, (x, W) => { x.strokeStyle = '#f1cdb0'; x.lineWidth = 6; for (let k = -W; k < 2 * W; k += 22) { x.beginPath(); x.moveTo(k, 0); x.lineTo(k + W, W); x.stroke(); x.beginPath(); x.moveTo(k, 0); x.lineTo(k - W, W); x.stroke(); } x.strokeRect(3, 3, W - 6, W - 6); });
-  const jaliMat2 = new THREE.MeshStandardMaterial({ map: jaliTex2, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.8 });
+  const jaliTex2 = cTex(128, 128, (x, W) => { x.strokeStyle = '#ffffff'; x.lineWidth = 6; for (let k = -W; k < 2 * W; k += 22) { x.beginPath(); x.moveTo(k, 0); x.lineTo(k + W, W); x.stroke(); x.beginPath(); x.moveTo(k, 0); x.lineTo(k - W, W); x.stroke(); } x.strokeRect(3, 3, W - 6, W - 6); });
+  const jaliMat2 = new THREE.MeshStandardMaterial({ map: jaliTex2, color: '#cf7c64', alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.85, envMapIntensity: 0.3 });   // same sandstone as the frames
   const W = {
     back: { c: new THREE.Vector3(0, 0, ZB), along: new THREE.Vector3(1, 0, 0), n: new THREE.Vector3(0, 0, 1), ry: 0, len: 2 * HX },
     left: { c: new THREE.Vector3(-HX, 0, ZC), along: new THREE.Vector3(0, 0, 1), n: new THREE.Vector3(1, 0, 0), ry: Math.PI / 2, len: DEP },
@@ -1060,7 +1138,7 @@ function updateBirds(t) { baoriBirds.forEach((b, i) => { const a = t * (0.18 + i
       add(place(new THREE.Mesh(new THREE.BoxGeometry(L, 0.25, 1.9), soffitMat), w, s, y1 - 0.12, -0.8)); });
     const pw = add(new THREE.InstancedMesh(new THREE.BoxGeometry(0.25, h, 1.75), galWallMat, bays + 1));
     for (let i = 0; i <= bays; i++) { at(w, -w.len / 2 + i * bw, -0.85); dm.position.set(tmp.x, y0 + h / 2, tmp.z); dm.rotation.set(0, w.ry, 0); dm.updateMatrix(); pw.setMatrixAt(i, dm.matrix); }
-    if (o.jali) list.forEach(s => { const jp = add(place(new THREE.Mesh(new THREE.PlaneGeometry(O * 0.98, 1.0), jaliMat2), w, s, y0 + 0.55, 0.05)); jaliTex2.repeat.set(O / 1.0, 1); });
+    if (o.jali) { jaliTex2.repeat.set(O / 1.0, 1); list.forEach(s => [0.06, 0.12, 0.18].forEach(dz => { const jp = add(place(new THREE.Mesh(new THREE.PlaneGeometry(O * 0.98, 1.0), jaliMat2), w, s, y0 + 0.55, dz), true); })); }   // three layers read as carved thickness
     return bw;
   }
   // a projecting cornice: carved band, geometric frieze, thin drip lip, brackets under every pier
